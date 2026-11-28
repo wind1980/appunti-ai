@@ -21,6 +21,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import it.edoardo.appunti.audio.RecDiagnostics
 
 /** Tipo di risposta per le immagini salvate (il testo è il percorso del file). */
 const val KIND_IMAGE = "image"
@@ -129,6 +130,8 @@ object NotesRepo {
         val known = context.app.db.notes().audioPaths().toSet()
         for (f in files) {
             if (f.absolutePath in known) continue
+            RecDiagnostics(RecDiagnostics.forAudio(f))
+                .log("⚠ Registrazione interrotta all'improvviso (MeNoter chiusa da Android o telefono spento): recuperata alla riapertura")
             val header = Wav.readHeader(f)
             val durationMs = (header?.dataBytes ?: 0L) / 2 * 1000 / SAMPLE_RATE
             if (durationMs < 1000) {
@@ -147,7 +150,10 @@ object NotesRepo {
         val images = context.app.db.notes().imagePaths(note.id)
         withContext(Dispatchers.IO) {
             images.forEach { File(it).delete() }
-            note.audioPath?.let { File(it).delete() }
+            note.audioPath?.let {
+                File(it).delete()
+                RecDiagnostics.forAudio(File(it)).delete()
+            }
             File(context.cacheDir, "pcm/${note.id}.pcm").delete()
         }
         context.app.db.notes().delete(note.id)
