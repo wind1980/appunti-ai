@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Per chiedere "nessuna restrizione" della batteria: senza, a schermo spento alcuni telefoni fermano la registrazione. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Vivavoce durante le chiamate registrate (pulsante nella notifica o automatico). -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 

@@ -60,6 +60,7 @@ import it.edoardo.appunti.whisper.WhisperNative
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import it.edoardo.appunti.audio.CallMonitor
+import it.edoardo.appunti.audio.PowerHelper
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -122,6 +123,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item { BackgroundSettings() }
+            item { HorizontalDivider() }
             item { CallSettings() }
             item { HorizontalDivider() }
             item {
@@ -509,5 +512,37 @@ private fun CallSettings() {
             checked = autoSpeaker,
             onChange = { autoSpeaker = it; prefs.autoSpeaker = it },
         )
+    }
+}
+
+/** Registrazione a schermo spento: restrizioni della batteria di Android. */
+@Composable
+private fun BackgroundSettings() {
+    val context = LocalContext.current
+    var unrestricted by remember { mutableStateOf(PowerHelper.unrestricted(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            unrestricted = PowerHelper.unrestricted(context)
+            delay(1500)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Registrazione a schermo spento", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "MeNoter tiene il telefono sveglio mentre registra, ma il risparmio energetico di Android (soprattutto su " +
+                "Xiaomi e POCO) può comunque sospenderla a schermo spento. Ogni registrazione ha la sua " +
+                "«Diagnostica registrazione» (menu ⋮ della nota) che dice se e quanto si è fermata.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (unrestricted) {
+            Text("✓ Batteria: nessuna restrizione per MeNoter", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        } else {
+            Button(onClick = { PowerHelper.requestUnrestricted(context) }) { Text("Togli le restrizioni della batteria") }
+        }
+        if (PowerHelper.isXiaomi) {
+            Text(PowerHelper.XIAOMI_TIPS, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { context.startActivity(CallMonitor.appDetails(context)) }) { Text("Apri le informazioni di MeNoter") }
+        }
     }
 }

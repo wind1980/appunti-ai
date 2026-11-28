@@ -122,6 +122,8 @@ import it.edoardo.appunti.whisper.Models
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.compose.foundation.verticalScroll
+import it.edoardo.appunti.audio.RecDiagnostics
 
 /** Azioni della barra Claude, nell'ordine in cui compaiono. */
 private val BAR_ACTIONS = listOf(
@@ -187,6 +189,8 @@ fun NoteScreen(
         addFile.launch(arrayOf("image/*", "application/pdf"))
     }
     var exporting by remember { mutableStateOf(false) }
+    // Diario della registrazione (schermo spento, sospensioni, microfono fermo).
+    var diagnostics by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -337,6 +341,12 @@ fun NoteScreen(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Altro") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; renaming = true })
+                        n.audioPath?.let { File(it) }?.let { RecDiagnostics.forAudio(it) }?.takeIf { it.exists() }?.let { log ->
+                            DropdownMenuItem(
+                                text = { Text("Diagnostica registrazione") },
+                                onClick = { menu = false; diagnostics = log.readText() },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Salva nota completa (OneDrive…)") },
                             leadingIcon = { Icon(Icons.Default.CloudUpload, contentDescription = null) },
@@ -589,6 +599,31 @@ fun NoteScreen(
     }
 
     if (exporting) ExportDialog(n, responses, onDismiss = { exporting = false })
+    diagnostics?.let { log ->
+        AlertDialog(
+            onDismissRequest = { diagnostics = null },
+            title = { Text("Diagnostica registrazione") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(RecDiagnostics.summary(log), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(12.dp))
+                    SelectionContainer {
+                        Text(
+                            log.trim(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { diagnostics = null }) { Text("Chiudi") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    ClaudeShare.shareText(context, "Diagnostica registrazione – ${n.title}", log)
+                }) { Text("Condividi") }
+            },
+        )
+    }
     if (docExporting) DocumentExportDialog(n) { docExporting = false }
     if (addingTask || editingTask != null) {
         TaskEditDialog(n.id, editingTask) {

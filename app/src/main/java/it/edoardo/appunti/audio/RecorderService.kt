@@ -85,6 +85,11 @@ class RecorderService : Service() {
     @Volatile private var speakerSetByUs = false
     private var monitorJob: kotlinx.coroutines.Job? = null
 
+    // Schermo spento: processore sveglio e diario per sapere se la registrazione si è fermata davvero.
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    @Volatile private var diag: RecDiagnostics? = null
+    private var screenReceiver: android.content.BroadcastReceiver? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -184,7 +189,13 @@ class RecorderService : Service() {
         val am = getSystemService(android.media.AudioManager::class.java)
         monitorJob = scope.launch {
             var wasInCall = false
+            var lastBeat = SystemClock.elapsedRealtime()
+            var wasSilent = false
             while (running) {
+                // Se fra due giri passano più di 3 s, il telefono ha sospeso MeNoter.
+                val beat = SystemClock.elapsedRealtime()
+                if (beat - lastBeat > 3000) diag?.freeze(beat - lastBeat - 1000)
+                lastBeat = beat
                 val inCall = CallMonitor.inCall(am)
                 val silent = !paused && (silencedBySystem ||
                     (zeroSince > 0 && SystemClock.elapsedRealtime() - zeroSince > 4000))
@@ -196,6 +207,11 @@ class RecorderService : Service() {
                     app = CallCaptureService.currentAppName(),
                 ) else null
                 callStatus = status
+                if (silent != wasSilent) {
+                    diag?.log(if (silent) "Android dà silenzio a MeNoter (un'altra app ha il microfono)" else "MeNoter riceve di nuovo audio")
+                    wasSilent = silent
+                }
+                if (inCall != wasInCall) diag?.log(if (inCall) "Inizio chiamata" + (CallCaptureService.currentAppName()?.let { " ($it)" } ?: "") else "Fine chiamata")
                 if (inCall && !wasInCall) getSystemService(NotificationManager::class.java).cancel(CallCaptureService.OFFER_ID)
                 // Fine chiamata: se avevamo messo noi il vivavoce, si torna come prima.
                 if (!inCall && wasInCall && speakerSetByUs) {
@@ -285,6 +301,8 @@ class RecorderService : Service() {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         val file = File(dir, "rec-$stamp.wav")
         val createdAt = System.currentTimeMillis()
+        diag = RecDiagnostics(RecDiagnostics.forAudio(file)).also { it.start(this) }
+        keepAwake()
 
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val bufSize = maxOf(minBuf, SAMPLE_RATE) // almeno mezzo secondo di audio
@@ -323,7 +341,8 @@ class RecorderService : Service() {
                     }
 
                     /** Chiude e riapre il microfono (cambio di uscita, inizio o fine chiamata, errore). */
-                    fun reopen(inCall: Boolean) {
+                    fun reopen(inCall: Boolean, reason: String) {
+                        diag?.reopen(reason)
                         try {
                             if (capturing) recorder.stop()
                         } catch (_: Exception) {
@@ -339,7 +358,9 @@ class RecorderService : Service() {
                             r = openRecorder(bufSize, inCall)
                             if (r == null) {
                                 // Microfono occupato: si riprova, intanto il tempo scorre in silenzio.
+                                val before = dataBytes
                                 padTo(activeMs() * SAMPLE_RATE / 1000 * 2 - SAMPLE_RATE / 5 * 2)
+                                diag?.padded((dataBytes - before) / 2 * 1000 / SAMPLE_RATE, "microfono occupato")
                                 Thread.sleep(if (attempts++ < 10) 300 else 1000)
                             }
                         }
@@ -366,21 +387,21 @@ class RecorderService : Service() {
                         }
                         // Inizio o fine di una chiamata: si riapre il microfono con la sorgente adatta.
                         val inCallNow = CallMonitor.inCall(am)
-                        if (inCallNow != recorderInCall) reopen(inCallNow)
+                        if (inCallNow != recorderInCall) reopen(inCallNow, if (inCallNow) "inizio chiamata" else "fine chiamata")
                         if (!running) break
                         if (!capturing) {
                             try {
                                 recorder.startRecording()
                                 capturing = true
                             } catch (e: Exception) {
-                                reopen(inCallNow)
+                                reopen(inCallNow, "il microfono non si avvia (${e.message})")
                                 continue
                             }
                         }
                         val n = recorder.read(buf, 0, buf.size)
                         if (n < 0) {
                             // Microfono perso (cambio di dispositivo, Bluetooth, servizio audio riavviato): si riapre.
-                            reopen(CallMonitor.inCall(am))
+                            reopen(CallMonitor.inCall(am), "microfono perso (errore $n: cambio di dispositivo o servizio audio riavviato)")
                             continue
                         }
                         if (n == 0) continue
@@ -397,7 +418,11 @@ class RecorderService : Service() {
                         dataBytes += n * 2
                         // Se il microfono è rimasto fermo, si recupera il tempo perso con silenzio.
                         val expected = activeMs() * SAMPLE_RATE / 1000 * 2
-                        if (expected - dataBytes > SAMPLE_RATE) padTo(expected - SAMPLE_RATE / 5 * 2)
+                        if (expected - dataBytes > SAMPLE_RATE) {
+                            val before = dataBytes
+                            padTo(expected - SAMPLE_RATE / 5 * 2)
+                            diag?.padded((dataBytes - before) / 2 * 1000 / SAMPLE_RATE, "il microfono si era fermato")
+                        }
                         if (!paused) publishState(peak / 32768f)
                         // Aggiorna l'intestazione ogni 10 s: se il telefono si spegne il file resta leggibile
                         // e viene recuperato alla prossima apertura dell'app.
@@ -427,6 +452,8 @@ class RecorderService : Service() {
                 }
             }
             val durationMs = dataBytes / 2 * 1000 / SAMPLE_RATE
+            diag?.end(durationMs)
+            releaseAwake()
             scope.launch {
                 if (durationMs >= 1000) {
                     val noteTitle = (title ?: "Registrazione") + " " +
@@ -434,6 +461,7 @@ class RecorderService : Service() {
                     NotesRepo.addAudioNote(applicationContext, noteTitle, file, createdAt, durationMs)
                 } else {
                     file.delete()
+                    RecDiagnostics.forAudio(file).delete()
                 }
                 _state.value = RecState.Idle
                 endCallHelpers()
@@ -449,6 +477,7 @@ class RecorderService : Service() {
 
     private fun pause() {
         if (!running || paused) return
+        diag?.log("Pausa")
         elapsedBeforeMs += SystemClock.elapsedRealtime() - resumedAt
         paused = true
         publishState()
@@ -458,6 +487,7 @@ class RecorderService : Service() {
     @SuppressLint("MissingPermission")
     private fun resume() {
         if (!running || !paused) return
+        diag?.log("Ripresa")
         resumedAt = SystemClock.elapsedRealtime()
         paused = false
         publishState()
@@ -476,7 +506,50 @@ class RecorderService : Service() {
         callStatus = null
     }
 
+    /**
+     * Processore sveglio durante la registrazione (a schermo spento alcuni telefoni, come Xiaomi/POCO,
+     * altrimenti addormentano l'app) e diario di schermo spento/acceso.
+     */
+    @SuppressLint("WakelockTimeout")
+    private fun keepAwake() {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeNoter:registrazione").apply {
+            setReferenceCounted(false)
+            acquire(12 * 60 * 60_000L) // al massimo 12 ore
+        }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> diag?.log("Schermo spento")
+                    Intent.ACTION_SCREEN_ON -> diag?.log("Schermo acceso")
+                }
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        screenReceiver = receiver
+    }
+
+    private fun releaseAwake() {
+        try {
+            wakeLock?.takeIf { it.isHeld }?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+        screenReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        screenReceiver = null
+    }
+
     private fun abort() {
+        releaseAwake()
         running = false
         _state.value = RecState.Idle
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -494,6 +567,8 @@ class RecorderService : Service() {
     }
 
     override fun onDestroy() {
+        if (running) diag?.log("⚠ Servizio di registrazione chiuso da Android mentre registrava")
+        releaseAwake()
         running = false
         super.onDestroy()
     }

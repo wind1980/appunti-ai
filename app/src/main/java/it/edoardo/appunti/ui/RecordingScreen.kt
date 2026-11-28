@@ -50,6 +50,8 @@ import it.edoardo.appunti.audio.RecState
 import it.edoardo.appunti.audio.RecorderService
 import it.edoardo.appunti.data.Transcript
 import kotlinx.coroutines.delay
+import it.edoardo.appunti.audio.PowerHelper
+import androidx.compose.runtime.mutableStateOf
 
 /** Schermata a tutto schermo durante la registrazione: timer, livello del microfono, pausa e fine. */
 @Composable
@@ -131,6 +133,7 @@ fun RecordingScreen(rec: RecState) {
             Spacer(Modifier.height(16.dp))
             CallStatusCard(it)
         }
+        BatteryCard()
         Spacer(Modifier.weight(1f))
 
         Row(
@@ -240,4 +243,41 @@ private fun SmallAction(label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
+}
+
+/**
+ * Avviso se il risparmio energetico di Android può fermare la registrazione a schermo spento
+ * (succede soprattutto su Xiaomi/POCO). Sparisce appena le restrizioni sono tolte.
+ */
+@Composable
+private fun BatteryCard() {
+    val context = LocalContext.current
+    var unrestricted by remember { mutableStateOf(PowerHelper.unrestricted(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            unrestricted = PowerHelper.unrestricted(context)
+            delay(2000)
+        }
+    }
+    if (unrestricted) return
+    val cs = MaterialTheme.colorScheme
+    Spacer(Modifier.height(16.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(cs.tertiaryContainer)
+            .padding(16.dp),
+    ) {
+        Text("A schermo spento la registrazione potrebbe fermarsi", style = MaterialTheme.typography.titleSmall, color = cs.onTertiaryContainer)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Il risparmio energetico di Android limita MeNoter. Togli le restrizioni per registrare senza interruzioni." +
+                if (PowerHelper.isXiaomi) "\n\n" + PowerHelper.XIAOMI_TIPS else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onTertiaryContainer,
+        )
+        Spacer(Modifier.height(10.dp))
+        SmallAction("Togli le restrizioni") { PowerHelper.requestUnrestricted(context) }
+    }
 }

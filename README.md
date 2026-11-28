@@ -1,4 +1,4 @@
-# MeNoter – versione 0.11 (Android) · 0.4 (Windows)
+# MeNoter – versione 0.12 (Android) · 0.4 (Windows)
 
 App Android personale: registra o importa un audio, lo trascrive **sul telefono** con whisper.cpp e manda la trascrizione all'app **Claude** (piano Pro) per riassunti, traduzioni, mappe e domande. Nessun server, nessuna API, l'audio non esce dal telefono.
 
@@ -60,6 +60,18 @@ Windows": *Ulteriori informazioni → Esegui comunque* (l'app non è firmata).
 È pensata come blocco note personale delle chiamate a cui partecipi. Registrare una conversazione a cui
 partecipi è in genere lecito in Italia, diffonderla no; al lavoro valgono anche le regole aziendali, e con
 partecipanti in altri Paesi possono servire il consenso o un avviso.
+
+## Novità della 0.12 (Android) – registrazione a schermo spento
+
+- **Telefono sveglio durante la registrazione** (wake lock): a schermo spento il processore non addormenta MeNoter.
+- **Batteria senza restrizioni**: se il risparmio energetico di Android limita MeNoter (succede soprattutto su
+  Xiaomi/POCO con HyperOS) la schermata di registrazione lo segnala con il pulsante «Togli le restrizioni»; in
+  Impostazioni › Registrazione a schermo spento lo stato e i passi in più per Xiaomi (Nessuna restrizione,
+  Avvio automatico, lucchetto nelle app recenti).
+- **Diagnostica registrazione** (menu ⋮ della nota): per ogni registrazione un diario con schermo spento/acceso,
+  sospensioni dell'app da parte del telefono, tratti in cui il microfono non ha dato audio (riempiti con silenzio),
+  riaperture del microfono, inizio/fine chiamata e un riassunto: «registrazione continua» oppure dove si è fermata.
+  Si può condividere. Il file è accanto all'audio (`rec-….log`).
 
 ## Novità della 0.11 (Android) – registrare le chiamate
 
