@@ -8,7 +8,9 @@ App Android personale: registra o importa un audio, lo trascrive **sul telefono*
 - **La tua voce solo quando hai il microfono acceso nella call.** MeNoter registra il microfono del PC direttamente:
   prima, anche da silenziato in Teams, quello che dicevi finiva nella trascrizione. Ora legge il pulsante del
   microfono della call (Teams, Meet nel browser, Zoom, Webex) con l'automazione dell'interfaccia di Windows,
-  quella dei lettori di schermo: «Riattiva microfono»/«Unmute» = silenziato. Quando sei silenziato, nella tua traccia
+  quella dei lettori di schermo: «Riattiva microfono»/«Unmute» = silenziato.
+  Legge anche il pulsante del microfono della call nella barra delle applicazioni di Windows 11 (accanto
+  all'orologio), che funziona anche con la finestra della call ridotta a icona. Quando sei silenziato, nella tua traccia
   va silenzio (quella degli altri continua). La barra di registrazione dice cosa sta succedendo
   («Sei silenziato in Teams…»). Non c'è un modo ufficiale: Microsoft ha ritirato a giugno 2026 l'API locale di Teams
   che dava questo stato.

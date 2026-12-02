@@ -153,10 +153,15 @@ public sealed class CallMuteWatcher : IDisposable
         return CallMicState.Unknown;
     }
 
-    /// <summary>Finestre visibili delle app di chiamata (e dei browser con una call aperta).</summary>
+    /// <summary>
+    /// Finestre visibili delle app di chiamata (e dei browser con una call aperta), poi la barra delle applicazioni:
+    /// in Windows 11, durante una call, accanto all'orologio c'è il pulsante del microfono della call
+    /// (vale per tutte le app che lo usano, anche con la finestra della call ridotta a icona).
+    /// </summary>
     private static List<(IntPtr Hwnd, string App)> CallWindows()
     {
         var list = new List<(IntPtr, string)>();
+        var taskbars = new List<(IntPtr, string)>();
         var names = new Dictionary<uint, string>();
         EnumWindows((hwnd, _) =>
         {
@@ -175,6 +180,12 @@ public sealed class CallMuteWatcher : IDisposable
                 }
                 names[pid] = proc;
             }
+            var cls = WindowClass(hwnd);
+            if (cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            {
+                taskbars.Add((hwnd, "barra delle applicazioni"));
+                return true;
+            }
             var title = WindowTitle(hwnd);
             if (title.Length == 0) return true;
             if (Apps.TryGetValue(proc, out var app)) list.Add((hwnd, app));
@@ -189,7 +200,15 @@ public sealed class CallMuteWatcher : IDisposable
             }
             return true;
         }, IntPtr.Zero);
+        list.AddRange(taskbars);
         return list;
+    }
+
+    private static string WindowClass(IntPtr hwnd)
+    {
+        var sb = new StringBuilder(256);
+        GetClassName(hwnd, sb, sb.Capacity);
+        return sb.ToString();
     }
 
     private static string WindowTitle(IntPtr hwnd)
@@ -211,6 +230,9 @@ public sealed class CallMuteWatcher : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, StringBuilder text, int count);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
