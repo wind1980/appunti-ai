@@ -33,6 +33,10 @@ public partial class MainWindow : Window
     private double _busyValue;
     private string? _lastClaudeFile;
 
+    // Appunti al volo durante la registrazione (scorciatoie attive anche fuori da MeNoter).
+    private HotKeys? _hotKeys;
+    private DispatcherTimer? _snipTimer;
+
     // Sincronizzazione con Google Drive / OneDrive / Box (facoltativa).
     private readonly DispatcherTimer _syncTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _syncing;
@@ -227,6 +231,11 @@ public partial class MainWindow : Window
             return;
         }
         KeepAwake(true);
+        AnnotBar.Visibility = Visibility.Visible;
+        var failed = _hotKeys?.Register() ?? new List<string>();
+        AnnotStatus.Text = failed.Count == 0
+            ? "Da qualsiasi app: Ctrl+Alt+N appunto · Ctrl+Alt+S cattura schermo · Ctrl+Alt+V incolla. Prendono il minuto della registrazione."
+            : $"Scorciatoie non disponibili (già usate da un'altra app): {string.Join(", ", failed)}. Usa i pulsanti qui accanto.";
         RecordButton.IsEnabled = false;
         PauseButton.IsEnabled = true;
         StopButton.IsEnabled = true;
@@ -262,6 +271,10 @@ public partial class MainWindow : Window
         var duration = recorder.Stop();
         recorder.Dispose();
         KeepAwake(false);
+        _hotKeys?.Unregister();
+        _snipTimer?.Stop();
+        AnnotBar.Visibility = Visibility.Collapsed;
+        AnnotBox.Text = "";
         RecordButton.IsEnabled = true;
         PauseButton.IsEnabled = false;
         PauseButton.Content = "❚❚  Pausa";
@@ -807,7 +820,14 @@ public partial class MainWindow : Window
                     (File.Exists(note.PreviousTranscriptPath) ? "La versione precedente è in trascrizione-precedente.txt." : ""))
                 : TextView(note.Meta.Status == "registrazione" ? "Registrazione in corso…" : "La trascrizione comparirà qui.", search),
         });
-        TabItem? toSelect = null;
+        var annotations = Annotations.Load(note);
+        var annotTab = new TabItem
+        {
+            Header = annotations.Count > 0 ? $"Appunti ({annotations.Count})" : "Appunti",
+            Content = AnnotationsView(note, annotations),
+        };
+        ContentTabs.Items.Add(annotTab);
+        TabItem? toSelect = selectFile == AnnotationsTabKey ? annotTab : null;
         foreach (var file in note.Responses())
         {
             var name = Path.GetFileNameWithoutExtension(file);
@@ -1097,6 +1117,284 @@ public partial class MainWindow : Window
         LoadNotes();
     }
 
+    // ---------------- Appunti e screenshot ----------------
+
+    private const string AnnotationsTabKey = "::appunti";
+
+    /// <summary>Minuto attuale della registrazione (null se non si sta registrando questa nota).</summary>
+    private double? MinuteFor(Note note) =>
+        _recorder != null && _recordingNote?.Folder == note.Folder ? _recorder.Elapsed.TotalSeconds : null;
+
+    private void AfterAnnotation(Note note, string message)
+    {
+        var count = Annotations.Load(note).Count;
+        if (note == _recordingNote) AnnotStatus.Text = $"{message} · appunti in questa registrazione: {count}";
+        if (_current?.Folder == note.Folder) ShowNote(_current, selectFile: AnnotationsTabKey);
+        RequestSync();
+    }
+
+    private void AnnotBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || _recordingNote == null || string.IsNullOrWhiteSpace(AnnotBox.Text)) return;
+        var at = MinuteFor(_recordingNote);
+        Annotations.AddText(_recordingNote, AnnotBox.Text, at, AnnotAi.IsChecked == true);
+        AnnotBox.Text = "";
+        AfterAnnotation(_recordingNote, $"📝 Appunto salvato al minuto {Fmt(at)}");
+        e.Handled = true;
+    }
+
+    private static string Fmt(double? sec) => sec is double s ? NoteStore.FormatTime(TimeSpan.FromSeconds(s)) : "—";
+
+    private void AnnotSnip_Click(object sender, RoutedEventArgs e) => StartSnip(fromHotKey: false);
+
+    private void AnnotPaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recordingNote != null) PasteAnnotation(_recordingNote, AnnotAi.IsChecked == true, fromHotKey: false);
+    }
+
+    /// <summary>Scorciatoie globali: funzionano anche con Teams o il browser in primo piano.</summary>
+    private void OnHotKey(int id)
+    {
+        if (_recordingNote == null) return;
+        switch (id)
+        {
+            case HotKeys.Note:
+                var at = MinuteFor(_recordingNote);
+                var w = new QuickNoteWindow(Fmt(at));
+                if (w.ShowDialog() == true)
+                {
+                    Annotations.AddText(_recordingNote, w.NoteText, at, w.UseInAi);
+                    AfterAnnotation(_recordingNote, $"📝 Appunto salvato al minuto {Fmt(at)}");
+                    Toast.Show($"📝  Appunto salvato al minuto {Fmt(at)}");
+                }
+                break;
+            case HotKeys.Snip:
+                StartSnip(fromHotKey: true);
+                break;
+            case HotKeys.Paste:
+                PasteAnnotation(_recordingNote, AnnotAi.IsChecked == true, fromHotKey: true);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Apre lo Strumento di cattura di Windows (selezione di una parte dello schermo) e aspetta che
+    /// l'immagine arrivi negli Appunti: diventa uno screenshot della nota al minuto in cui si è premuto.
+    /// </summary>
+    private void StartSnip(bool fromHotKey)
+    {
+        var note = _recordingNote;
+        if (note == null) return;
+        var at = MinuteFor(note);
+        var useAi = AnnotAi.IsChecked == true;
+        var seq = HotKeys.GetClipboardSequenceNumber();
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Non riesco ad aprire lo Strumento di cattura:\n" + ex.Message +
+                                  "\n\nPuoi usare Win+Maiusc+S e poi «Incolla».", "MeNoter");
+            return;
+        }
+        if (!fromHotKey) WindowState = WindowState.Minimized; // la finestra di MeNoter non copre quello da catturare
+        _snipTimer?.Stop();
+        var started = DateTime.Now;
+        _snipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _snipTimer.Tick += (_, _) =>
+        {
+            if ((DateTime.Now - started).TotalSeconds > 90)
+            {
+                _snipTimer.Stop();
+                return;
+            }
+            if (HotKeys.GetClipboardSequenceNumber() == seq) return;
+            var img = Annotations.ClipboardImage();
+            if (img == null) return;
+            _snipTimer.Stop();
+            Annotations.AddImage(note, img.Value.Bytes, img.Value.Ext, at, useAi);
+            if (!fromHotKey && WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            AfterAnnotation(note, $"🖼 Screenshot salvato al minuto {Fmt(at)}");
+            Toast.Show($"🖼  Screenshot salvato al minuto {Fmt(at)}");
+        };
+        _snipTimer.Start();
+    }
+
+    /// <summary>Immagine o testo copiato → appunto della nota (al minuto attuale se si sta registrando).</summary>
+    private void PasteAnnotation(Note note, bool useAi, bool fromHotKey)
+    {
+        var at = MinuteFor(note);
+        var img = Annotations.ClipboardImage();
+        string message;
+        if (img != null)
+        {
+            Annotations.AddImage(note, img.Value.Bytes, img.Value.Ext, at, useAi);
+            message = $"🖼 Screenshot salvato al minuto {Fmt(at)}";
+        }
+        else if (Clipboard.ContainsText() && Clipboard.GetText().Trim().Length > 0)
+        {
+            Annotations.AddText(note, Clipboard.GetText(), at, useAi);
+            message = $"📝 Testo salvato come appunto al minuto {Fmt(at)}";
+        }
+        else
+        {
+            if (fromHotKey) Toast.Show("Negli Appunti non c'è niente da incollare");
+            else MessageBox.Show(this, "Negli Appunti non c'è né un'immagine né un testo.", "MeNoter");
+            return;
+        }
+        AfterAnnotation(note, message);
+        if (fromHotKey) Toast.Show(message);
+    }
+
+    /// <summary>Scheda «Appunti» della nota: aggiunta, spunta per l'AI, modifica ed eliminazione.</summary>
+    private UIElement AnnotationsView(Note note, List<Annotation> list)
+    {
+        var root = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var add = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        DockPanel.SetDock(add, Dock.Top);
+        var box = new TextBox { Style = (Style)FindResource("Field"), Tag = "Aggiungi un appunto (Invio)…" };
+        var addBtn = new Button { Content = "Aggiungi", Style = (Style)FindResource("Primary"), Margin = new Thickness(8, 0, 0, 0) };
+        var pasteBtn = new Button { Content = "📋  Incolla immagine o testo", Margin = new Thickness(8, 0, 0, 0) };
+        void AddNow()
+        {
+            if (string.IsNullOrWhiteSpace(box.Text)) return;
+            Annotations.AddText(note, box.Text, MinuteFor(note));
+            AfterAnnotation(note, "📝 Appunto salvato");
+        }
+        addBtn.Click += (_, _) => AddNow();
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) AddNow();
+        };
+        pasteBtn.Click += (_, _) => PasteAnnotation(note, useAi: true, fromHotKey: false);
+        DockPanel.SetDock(pasteBtn, Dock.Right);
+        DockPanel.SetDock(addBtn, Dock.Right);
+        add.Children.Add(pasteBtn);
+        add.Children.Add(addBtn);
+        add.Children.Add(box);
+        root.Children.Add(add);
+
+        var hint = new TextBlock
+        {
+            Style = (Style)FindResource("Hint"),
+            Margin = new Thickness(4, 2, 0, 10),
+            Text = list.Count == 0
+                ? "Nessun appunto. Durante la registrazione usa la barra nella scheda blu o Ctrl+Alt+N / Ctrl+Alt+S / Ctrl+Alt+V da qualsiasi app."
+                : $"{list.Count(a => a.UseInAi)} su {list.Count} con la spunta: solo quelli vanno a Claude insieme alla trascrizione, al loro minuto.",
+        };
+        DockPanel.SetDock(hint, Dock.Top);
+        root.Children.Add(hint);
+
+        var items = new StackPanel();
+        foreach (var a in list) items.Children.Add(AnnotationCard(note, a));
+        root.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = items });
+        return root;
+    }
+
+    private UIElement AnnotationCard(Note note, Annotation a)
+    {
+        var card = new Border
+        {
+            Background = (System.Windows.Media.Brush)FindResource("Surface"),
+            BorderBrush = (System.Windows.Media.Brush)FindResource("Line"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(12),
+            Margin = new Thickness(0, 0, 6, 8),
+            Opacity = a.UseInAi ? 1 : 0.6,
+        };
+        var panel = new DockPanel();
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        DockPanel.SetDock(top, Dock.Top);
+        var chip = new Border
+        {
+            Style = (Style)FindResource("Chip"),
+            Child = new TextBlock { Text = (a.IsImage ? "🖼  " : "📝  ") + a.TimeLabel, FontWeight = FontWeights.SemiBold, FontSize = 12.5 },
+        };
+        DockPanel.SetDock(chip, Dock.Left);
+        var del = new Button { Content = "🗑", Style = (Style)FindResource("Ghost"), Margin = new Thickness(0), ToolTip = "Elimina" };
+        DockPanel.SetDock(del, Dock.Right);
+        var ai = new CheckBox
+        {
+            Content = "Usa nelle elaborazioni AI",
+            IsChecked = a.UseInAi,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+            ToolTip = "Con la spunta l'appunto va a Claude con la trascrizione (riassunti, mappe, domande…)",
+        };
+        ai.Click += (_, _) =>
+        {
+            var use = ai.IsChecked == true;
+            Annotations.Update(note, l => l.Where(x => x.Id == a.Id).ToList().ForEach(x => x.UseInAi = use));
+            a.UseInAi = use;
+            card.Opacity = use ? 1 : 0.6;
+            RequestSync();
+        };
+        del.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this, "Eliminare questo appunto?", "MeNoter", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            Annotations.Update(note, l => l.RemoveAll(x => x.Id == a.Id));
+            if (a.IsImage)
+            {
+                try { File.Delete(Annotations.ImagePath(note, a)); } catch { }
+            }
+            ShowNote(note, selectFile: AnnotationsTabKey);
+            RequestSync();
+        };
+        top.Children.Add(chip);
+        top.Children.Add(del);
+        top.Children.Add(ai);
+        panel.Children.Add(top);
+
+        if (a.IsImage)
+        {
+            var path = Annotations.ImagePath(note, a);
+            if (File.Exists(path))
+            {
+                var img = new Image
+                {
+                    Source = LoadImage(path),
+                    MaxHeight = 280,
+                    Stretch = System.Windows.Media.Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Clic per aprire l'immagine",
+                };
+                img.MouseLeftButtonUp += (_, _) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                panel.Children.Add(img);
+            }
+            else
+            {
+                panel.Children.Add(new TextBlock { Text = "(immagine non trovata)", Style = (Style)FindResource("Hint") });
+            }
+        }
+        else
+        {
+            var text = new TextBox
+            {
+                Text = a.Text ?? "",
+                TextWrapping = TextWrapping.Wrap,
+                AcceptsReturn = true,
+                BorderThickness = new Thickness(0),
+                Background = System.Windows.Media.Brushes.Transparent,
+                FontSize = BaseFontSize * _settings.TextZoom,
+            };
+            var saved = text.Text;
+            text.LostFocus += (_, _) =>
+            {
+                if (text.Text == saved) return;
+                var value = text.Text.Trim();
+                Annotations.Update(note, l => l.Where(x => x.Id == a.Id).ToList().ForEach(x => x.Text = value));
+                saved = text.Text;
+                RequestSync();
+            };
+            panel.Children.Add(text);
+        }
+        card.Child = panel;
+        return card;
+    }
+
     // ---------------- Sincronizzazione ----------------
 
     /// <summary>Sincronizza qualche secondo dopo l'ultima modifica (più modifiche vicine = una sola copia).</summary>
@@ -1157,6 +1455,12 @@ public partial class MainWindow : Window
         }
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hotKeys = new HotKeys(new System.Windows.Interop.WindowInteropHelper(this).Handle, OnHotKey);
+    }
+
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_recorder != null)
@@ -1182,5 +1486,6 @@ public partial class MainWindow : Window
         }
         _work?.Cancel();
         StopMonitor();
+        _hotKeys?.Dispose();
     }
 }

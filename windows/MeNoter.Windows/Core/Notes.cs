@@ -53,6 +53,8 @@ public class Note
     public string LogPath => Path.Combine(Folder, "trascrizione-log.txt");
     public string ResponsesDir => Path.Combine(Folder, "risposte");
     public string RequestsDir => Path.Combine(Folder, "per-claude");
+    public string AnnotationsPath => Path.Combine(Folder, "appunti.json");
+    public string AttachmentsDir => Path.Combine(Folder, "allegati");
 
     public string Transcript => File.Exists(TranscriptPath) ? File.ReadAllText(TranscriptPath) : "";
 
