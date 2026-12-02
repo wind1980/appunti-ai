@@ -84,6 +84,14 @@
                 <Border x:Name="AnnotBar" Grid.Row="2" Grid.ColumnSpan="3" Margin="0,14,0,0" Padding="12"
                         CornerRadius="18" Background="#1FFFFFFF" Visibility="Collapsed">
                     <StackPanel>
+                        <!-- La tua voce: registrata solo con il microfono della call acceso (o esclusa a mano) -->
+                        <DockPanel Margin="0,0,0,10">
+                            <Button x:Name="MuteButton" DockPanel.Dock="Left" Style="{StaticResource OnHero}" Margin="0,0,12,0"
+                                    Content="🔇  Escludi la mia voce" Click="MuteButton_Click"
+                                    ToolTip="Esclude o riprende la tua voce dalla registrazione (anche Ctrl+Alt+M da qualsiasi app). Non cambia niente nella call."/>
+                            <TextBlock x:Name="MicStateText" Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Text="🎙  La tua voce viene registrata"/>
+                        </DockPanel>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource OnHero}" Content="📋  Incolla"
                                     ToolTip="Incolla l'immagine o il testo copiato (anche Ctrl+Alt+V da qualsiasi app)"

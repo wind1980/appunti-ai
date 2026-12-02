@@ -4,6 +4,19 @@ App Android personale: registra o importa un audio, lo trascrive **sul telefono*
 
 ## MeNoter per Windows – registrare le chiamate
 
+**Novità della 0.7 (Windows)**
+- **La tua voce solo quando hai il microfono acceso nella call.** MeNoter registra il microfono del PC direttamente:
+  prima, anche da silenziato in Teams, quello che dicevi finiva nella trascrizione. Ora legge il pulsante del
+  microfono della call (Teams, Meet nel browser, Zoom, Webex) con l'automazione dell'interfaccia di Windows,
+  quella dei lettori di schermo: «Riattiva microfono»/«Unmute» = silenziato. Quando sei silenziato, nella tua traccia
+  va silenzio (quella degli altri continua). La barra di registrazione dice cosa sta succedendo
+  («Sei silenziato in Teams…»). Non c'è un modo ufficiale: Microsoft ha ritirato a giugno 2026 l'API locale di Teams
+  che dava questo stato.
+- **«Escludi la mia voce»** (pulsante o **Ctrl+Alt+M** da qualsiasi app) per le app di cui non si legge il pulsante
+  o quando vuoi parlare senza essere registrato. Non cambia niente nella call.
+- Nella nota: per quanto tempo la tua voce è stata esclusa. Impostazioni › Trascrizione: opzione per seguire o no il
+  microfono della call.
+
 **Novità della 0.6 (Windows)**
 - **Appunti e screenshot al volo durante la registrazione**: nella scheda blu compare una barra per scrivere un
   appunto (Invio), catturare una parte dello schermo o incollare un'immagine/testo copiato. Da **qualsiasi app**

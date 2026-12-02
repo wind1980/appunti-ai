@@ -37,6 +37,12 @@ public partial class MainWindow : Window
     private HotKeys? _hotKeys;
     private DispatcherTimer? _snipTimer;
 
+    // La tua voce solo con il microfono della call acceso.
+    private CallMuteWatcher? _muteWatcher;
+    private bool _manualMute;
+    private CallMicState _callMic = CallMicState.Unknown;
+    private string? _callApp;
+
     // Sincronizzazione con Google Drive / OneDrive / Box (facoltativa).
     private readonly DispatcherTimer _syncTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _syncing;
@@ -232,9 +238,23 @@ public partial class MainWindow : Window
         }
         KeepAwake(true);
         AnnotBar.Visibility = Visibility.Visible;
+        _manualMute = false;
+        _callMic = CallMicState.Unknown;
+        _callApp = null;
+        if (_settings.FollowCallMute)
+        {
+            _muteWatcher = new CallMuteWatcher();
+            _muteWatcher.Changed += (state, app) => Dispatcher.InvokeAsync(() =>
+            {
+                _callMic = state;
+                _callApp = app;
+                ApplyMute();
+            });
+        }
+        ApplyMute();
         var failed = _hotKeys?.Register() ?? new List<string>();
         AnnotStatus.Text = failed.Count == 0
-            ? "Da qualsiasi app: Ctrl+Alt+N appunto · Ctrl+Alt+S cattura schermo · Ctrl+Alt+V incolla. Prendono il minuto della registrazione."
+            ? "Da qualsiasi app: Ctrl+Alt+N appunto · Ctrl+Alt+S cattura schermo · Ctrl+Alt+V incolla · Ctrl+Alt+M escludi/riprendi la tua voce."
             : $"Scorciatoie non disponibili (già usate da un'altra app): {string.Join(", ", failed)}. Usa i pulsanti qui accanto.";
         RecordButton.IsEnabled = false;
         PauseButton.IsEnabled = true;
@@ -269,7 +289,10 @@ public partial class MainWindow : Window
         _recorder = null;
         _recordingNote = null;
         var duration = recorder.Stop();
+        var mutedSec = recorder.MutedSeconds;
         recorder.Dispose();
+        _muteWatcher?.Dispose();
+        _muteWatcher = null;
         KeepAwake(false);
         _hotKeys?.Unregister();
         _snipTimer?.Stop();
@@ -284,6 +307,7 @@ public partial class MainWindow : Window
         TimerText.Text = "00:00";
 
         note.Meta.DurationSec = duration.TotalSeconds;
+        note.Meta.MutedSec = mutedSec;
         note.Meta.Status = "da trascrivere";
         note.Save();
         try
@@ -803,6 +827,8 @@ public partial class MainWindow : Window
         var info = note.Subtitle;
         if (note.Meta.TwoTracks && note.Meta.MicName != null)
             info += $"   ·   🎙 {note.Meta.MicName}   🎧 {note.Meta.OutputName}";
+        if (note.Meta.MutedSec >= 1)
+            info += $"   ·   🔇 tua voce esclusa per {NoteStore.FormatTime(TimeSpan.FromSeconds(note.Meta.MutedSec))}";
         SubtitleText.Text = info;
         if (_busyNote == note) ShowProgress(note, _busyText, _busyValue);
         else HideProgress();
@@ -1121,6 +1147,33 @@ public partial class MainWindow : Window
 
     private const string AnnotationsTabKey = "::appunti";
 
+    private void MuteButton_Click(object sender, RoutedEventArgs e)
+    {
+        _manualMute = !_manualMute;
+        ApplyMute();
+    }
+
+    /// <summary>
+    /// Decide se la tua voce va registrata: no se l'hai esclusa a mano o se nella call hai il microfono silenziato.
+    /// </summary>
+    private void ApplyMute()
+    {
+        bool callMuted = _settings.FollowCallMute && _callMic == CallMicState.Muted;
+        bool muted = _manualMute || callMuted;
+        if (_recorder != null) _recorder.MicMuted = muted;
+        MuteButton.Content = _manualMute ? "🎙  Riprendi la mia voce" : "🔇  Escludi la mia voce";
+        var where = _callApp != null ? $" in {_callApp}" : "";
+        MicStateText.Text = _manualMute
+            ? "🔇  La tua voce NON viene registrata (esclusa a mano)"
+            : callMuted
+                ? $"🔇  Sei silenziato{where}: la tua voce non viene registrata, quella degli altri sì"
+                : _callMic == CallMicState.On
+                    ? $"🎙  Microfono acceso{where}: la tua voce viene registrata"
+                    : _settings.FollowCallMute
+                        ? "🎙  La tua voce viene registrata (non vedo il pulsante del microfono di una call: se ti silenzi, usa «Escludi»)"
+                        : "🎙  La tua voce viene registrata";
+    }
+
     /// <summary>Minuto attuale della registrazione (null se non si sta registrando questa nota).</summary>
     private double? MinuteFor(Note note) =>
         _recorder != null && _recordingNote?.Folder == note.Folder ? _recorder.Elapsed.TotalSeconds : null;
@@ -1173,6 +1226,11 @@ public partial class MainWindow : Window
                 break;
             case HotKeys.Paste:
                 PasteAnnotation(_recordingNote, AnnotAi.IsChecked == true, fromHotKey: true);
+                break;
+            case HotKeys.Mute:
+                _manualMute = !_manualMute;
+                ApplyMute();
+                Toast.Show(_manualMute ? "🔇  La tua voce non viene registrata" : "🎙  La tua voce viene di nuovo registrata");
                 break;
         }
     }
@@ -1487,5 +1545,6 @@ public partial class MainWindow : Window
         _work?.Cancel();
         StopMonitor();
         _hotKeys?.Dispose();
+        _muteWatcher?.Dispose();
     }
 }

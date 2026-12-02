@@ -27,6 +27,16 @@ public sealed class CallRecorder : IDisposable
 
     public bool Paused { get; private set; }
 
+    /// <summary>
+    /// Microfono escluso (silenziato nella call o a mano): la traccia "Io" registra silenzio,
+    /// "Altri" continua. Le due tracce restano allineate.
+    /// </summary>
+    public volatile bool MicMuted;
+
+    /// <summary>Secondi in cui la tua voce è stata esclusa.</summary>
+    public double MutedSeconds => _mutedSamples / (double)Rate;
+    private long _mutedSamples;
+
     public TimeSpan Elapsed => _clock.Elapsed;
 
     /// <summary>Livelli (0..1) di microfono e audio della chiamata, per gli indicatori.</summary>
@@ -106,6 +116,14 @@ public sealed class CallRecorder : IDisposable
             {
                 track.MeasureOnly(e.Buffer, e.BytesRecorded);
             }
+            else if (track == _mic && MicMuted)
+            {
+                // La tua voce non va registrata: silenzio della stessa durata (l'indicatore si muove lo stesso).
+                long before = _mic.Samples;
+                _mic.SkipAsSilence(e.Buffer, e.BytesRecorded);
+                _mutedSamples += _mic.Samples - before;
+                Align();
+            }
             else
             {
                 track.Add(e.Buffer, e.BytesRecorded);
@@ -175,6 +193,13 @@ public sealed class CallRecorder : IDisposable
         }
 
         public void MeasureOnly(byte[] buffer, int bytes) => ToMono(buffer, bytes);
+
+        /// <summary>Al posto dell'audio ricevuto scrive silenzio della stessa durata.</summary>
+        public void SkipAsSilence(byte[] buffer, int bytes)
+        {
+            var frames = ToMono(buffer, bytes).Length;
+            PadTo(Samples + (long)frames * Rate / _source.SampleRate);
+        }
 
         public void Add(byte[] buffer, int bytes)
         {

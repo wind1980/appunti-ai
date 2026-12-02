@@ -10,7 +10,7 @@ namespace MeNoter.Core;
 /// </summary>
 public sealed class HotKeys : IDisposable
 {
-    public const int Note = 1, Snip = 2, Paste = 3;
+    public const int Note = 1, Snip = 2, Paste = 3, Mute = 4;
 
     private const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_NOREPEAT = 0x4000;
     private const int WM_HOTKEY = 0x0312;
@@ -30,7 +30,7 @@ public sealed class HotKeys : IDisposable
     public List<string> Register()
     {
         var failed = new List<string>();
-        foreach (var (id, key, label) in new[] { (Note, 0x4E, "Ctrl+Alt+N"), (Snip, 0x53, "Ctrl+Alt+S"), (Paste, 0x56, "Ctrl+Alt+V") })
+        foreach (var (id, key, label) in new[] { (Note, 0x4E, "Ctrl+Alt+N"), (Snip, 0x53, "Ctrl+Alt+S"), (Paste, 0x56, "Ctrl+Alt+V"), (Mute, 0x4D, "Ctrl+Alt+M") })
         {
             if (RegisterHotKey(_source.Handle, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)key)) _registered.Add(id);
             else failed.Add(label);

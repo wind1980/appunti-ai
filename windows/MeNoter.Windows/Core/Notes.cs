@@ -17,6 +17,9 @@ public class NoteMeta
     /// <summary>Richieste mandate a Claude di cui non è ancora stata incollata la risposta.</summary>
     public List<PendingRequest> Pending { get; set; } = new();
 
+    /// <summary>Secondi in cui la tua voce è stata esclusa (microfono silenziato nella call o a mano).</summary>
+    public double MutedSec { get; set; }
+
     /// <summary>True se ci sono le due tracce separate (Io / Altri).</summary>
     public bool TwoTracks { get; set; }
 }
