@@ -43,6 +43,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Column="0" Margin="0,0,16,0">
@@ -78,6 +79,29 @@
                     <TextBox x:Name="NewTitleBox" Style="{StaticResource Field}" Tag="Titolo della riunione (facoltativo)"
                              Background="#26FFFFFF" BorderBrush="#40FFFFFF" Foreground="White" CaretBrush="White"/>
                 </DockPanel>
+
+                <!-- Appunti al volo durante la registrazione -->
+                <Border x:Name="AnnotBar" Grid.Row="2" Grid.ColumnSpan="3" Margin="0,14,0,0" Padding="12"
+                        CornerRadius="18" Background="#1FFFFFFF" Visibility="Collapsed">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource OnHero}" Content="📋  Incolla"
+                                    ToolTip="Incolla l'immagine o il testo copiato (anche Ctrl+Alt+V da qualsiasi app)"
+                                    Click="AnnotPaste_Click" Margin="8,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource OnHero}" Content="✂  Cattura schermo"
+                                    ToolTip="Seleziona una parte dello schermo (anche Ctrl+Alt+S da qualsiasi app)"
+                                    Click="AnnotSnip_Click" Margin="8,0,0,0"/>
+                            <CheckBox x:Name="AnnotAi" DockPanel.Dock="Right" IsChecked="True" Foreground="White"
+                                      VerticalAlignment="Center" Margin="10,0,0,0" Content="Usa nell'AI"
+                                      ToolTip="Gli appunti con la spunta vengono mandati a Claude con la trascrizione (si cambia anche dopo)"/>
+                            <TextBox x:Name="AnnotBox" Style="{StaticResource Field}" KeyDown="AnnotBox_KeyDown"
+                                     Tag="📝  Scrivi un appunto e premi Invio (Ctrl+Alt+N da qualsiasi app)"
+                                     Background="#26FFFFFF" BorderBrush="#40FFFFFF" Foreground="White" CaretBrush="White"/>
+                        </DockPanel>
+                        <TextBlock x:Name="AnnotStatus" Foreground="#DDFFFFFF" FontSize="12.5" Margin="6,8,0,0"
+                                   Text="Appunti e screenshot prendono il minuto della registrazione."/>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
 

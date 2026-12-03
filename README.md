@@ -4,6 +4,19 @@ App Android personale: registra o importa un audio, lo trascrive **sul telefono*
 
 ## MeNoter per Windows – registrare le chiamate
 
+**Novità della 0.6 (Windows)**
+- **Appunti e screenshot al volo durante la registrazione**: nella scheda blu compare una barra per scrivere un
+  appunto (Invio), catturare una parte dello schermo o incollare un'immagine/testo copiato. Da **qualsiasi app**
+  (anche con Teams in primo piano): **Ctrl+Alt+N** appunto in una finestrella, **Ctrl+Alt+S** cattura una parte
+  dello schermo, **Ctrl+Alt+V** incolla quello che hai copiato; una conferma appare in basso a destra.
+  Ogni appunto prende il minuto della registrazione.
+- **Spunta «Usa nelle elaborazioni AI»** per ogni appunto, reversibile quando vuoi: quelli con la spunta vanno a
+  Claude con la trascrizione, al loro minuto (📝 appunti, 🖼 screenshot incollati in Claude come immagini nello
+  stesso ordine), e il comando spiega a Claude che fanno parte della riunione. Quelli senza spunta restano solo nella nota.
+- Scheda **Appunti** nella nota: elenco con minuto, spunta, modifica del testo, anteprima delle immagini (clic per
+  aprirle), eliminazione, e aggiunta di appunti anche dopo la registrazione. Gli appunti sono in `appunti.json` e
+  gli screenshot nella cartella `allegati` della nota (sincronizzati con OneDrive/Drive/Box come il resto).
+
 **Novità della 0.5 (Windows)**
 - **Più spazio per le risposte**: la nota aperta scorre, e le schede di trascrizione e risposte hanno sempre almeno
   460 pixel anche con la finestra piccola. I comandi per Claude si nascondono con «Nascondi comandi».
