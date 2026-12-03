@@ -35,6 +35,9 @@ public class Settings
     /// <summary>Cartella scelta a mano per un servizio (se vuota si usa quella trovata da sola).</summary>
     public Dictionary<string, string> SyncFolders { get; set; } = new();
 
+    /// <summary>Registra la tua voce solo quando nella call (Teams, Meet, Zoom, Webex…) hai il microfono acceso.</summary>
+    public bool FollowCallMute { get; set; } = true;
+
     /// <summary>Comandi per Claude nascosti nella nota (più spazio per le risposte).</summary>
     public bool ClaudeCollapsed { get; set; }
 

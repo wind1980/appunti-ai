@@ -36,6 +36,9 @@
                         <TextBlock Text="Lingua delle riunioni" Style="{StaticResource Label}"/>
                         <ComboBox x:Name="LanguageBox" Margin="0,0,0,12"/>
                         <CheckBox x:Name="AutoBox" Content="Trascrivi subito quando finisce la registrazione" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="FollowMuteBox" Content="Registra la mia voce solo quando nella call ho il microfono acceso" Margin="0,0,0,2"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="24,0,0,10"
+                                   Text="MeNoter legge il pulsante del microfono di Teams, Meet (nel browser), Zoom e Webex: quando sei silenziato nella call registra silenzio al posto della tua voce. Se un'app non si lascia leggere, usa «Escludi la mia voce» o Ctrl+Alt+M."/>
                         <CheckBox x:Name="SkipBox" Content="Trascrivi solo i tratti con voce (più veloce)" Margin="0,0,0,2"/>
                         <TextBlock Style="{StaticResource Hint}" Margin="24,0,0,0"
                                    Text="Se in una trascrizione manca del testo, toglilo e premi di nuovo Trascrivi."/>

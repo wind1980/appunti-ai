@@ -26,6 +26,7 @@ public partial class SettingsWindow : Window
         LanguageBox.SelectedIndex = Math.Max(0, Array.FindIndex(Languages, l => l.Code == settings.Language));
         AutoBox.IsChecked = settings.AutoTranscribe;
         SkipBox.IsChecked = settings.SkipSilence;
+        FollowMuteBox.IsChecked = settings.FollowCallMute;
         DesktopBox.IsChecked = settings.OpenClaudeDesktop;
         PasteBox.IsChecked = settings.AutoPaste;
 
@@ -117,6 +118,7 @@ public partial class SettingsWindow : Window
         _settings.Language = Languages[Math.Max(0, LanguageBox.SelectedIndex)].Code;
         _settings.AutoTranscribe = AutoBox.IsChecked == true;
         _settings.SkipSilence = SkipBox.IsChecked == true;
+        _settings.FollowCallMute = FollowMuteBox.IsChecked == true;
         _settings.OpenClaudeDesktop = DesktopBox.IsChecked == true;
         _settings.AutoPaste = PasteBox.IsChecked == true;
         _settings.SyncEnabled = enabled;
