@@ -415,6 +415,11 @@ fun NoteScreen(
                         add(Transcript.date(n.createdAt))
                         if (n.durationMs > 0) add(Transcript.time(n.durationMs))
                         Models.labelFor(n.modelName)?.let { add(it) }
+                        // Quanto ci ha messo: utile per scegliere il modello giusto
+                        val spent = LocalContext.current.app.prefs.transcribeTime(n.id)
+                        if (spent > 0 && n.status == Status.DONE && n.durationMs > 0) {
+                            add("trascritta in ${Transcript.time(spent)} (${speedText(n.durationMs.toFloat() / spent)})")
+                        }
                     }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

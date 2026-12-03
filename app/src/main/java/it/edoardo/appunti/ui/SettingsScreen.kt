@@ -1,5 +1,6 @@
 package it.edoardo.appunti.ui
 
+import it.edoardo.appunti.data.Prefs
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -151,6 +152,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text("${info.label} · ${info.sizeMb} MB", fontWeight = FontWeight.SemiBold)
                                     Text(info.description, style = MaterialTheme.typography.bodySmall)
+                                    prefs.modelSpeed(info.fileName)?.let { sp ->
+                                        val th = prefs.modelThreads(info.fileName)
+                                        Text(
+                                            "Su questo telefono: ${speedText(sp)}" + if (th > 0) " ($th core)" else "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                 }
                             }
                             when (state) {
@@ -269,18 +278,27 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 var threads by remember { mutableIntStateOf(prefs.threads) }
+                val maxCores = Runtime.getRuntime().availableProcessors().coerceIn(2, 12)
+                val recommended = remember { Prefs.recommendedThreads() }
                 Text("Core del processore usati: $threads", style = MaterialTheme.typography.titleMedium)
                 Slider(
                     value = threads.toFloat(),
                     onValueChange = { threads = it.toInt() },
                     onValueChangeFinished = { prefs.threads = threads },
-                    valueRange = 1f..8f,
-                    steps = 6,
+                    valueRange = 1f..maxCores.toFloat(),
+                    steps = (maxCores - 2).coerceAtLeast(0),
                 )
                 Text(
-                    "4 di solito è il valore più veloce. Più core non sempre vuol dire più velocità.",
+                    "Consigliato su questo telefono: $recommended (i core veloci del processore). " +
+                        "Usare anche i core lenti di solito rallenta. Dopo una trascrizione, accanto al " +
+                        "modello trovi la velocità misurata: così puoi confrontare.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (threads != recommended) {
+                    TextButton(onClick = { threads = recommended; prefs.threads = recommended }) {
+                        Text("Usa il valore consigliato ($recommended)")
+                    }
+                }
             }
             item {
                 var hint by remember { mutableStateOf(prefs.whisperHint) }

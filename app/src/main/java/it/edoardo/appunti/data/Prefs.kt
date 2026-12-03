@@ -220,9 +220,40 @@ class Prefs(context: Context) {
     fun downloadId(fileName: String): Long = sp.getLong("dl_$fileName", -1)
     fun setDownloadId(fileName: String, id: Long) = sp.edit().putLong("dl_$fileName", id).apply()
 
-    private fun defaultThreads(): Int {
-        val cores = Runtime.getRuntime().availableProcessors()
-        // Sui telefoni conviene usare solo i core "grandi": 4 è un buon punto di partenza.
-        return cores.coerceIn(1, 4)
+    private fun defaultThreads(): Int = recommendedThreads()
+
+    // ---- Tempi di trascrizione (per capire quanto è veloce ogni modello su questo telefono) ----
+
+    /** Tempo reale impiegato a trascrivere una nota, sommando anche le riprese dopo un'interruzione. */
+    fun transcribeTime(noteId: Long): Long = sp.getLong("tt_$noteId", 0)
+    fun addTranscribeTime(noteId: Long, ms: Long) =
+        sp.edit().putLong("tt_$noteId", transcribeTime(noteId) + ms.coerceAtLeast(0)).apply()
+    fun clearTranscribeTime(noteId: Long) = sp.edit().remove("tt_$noteId").apply()
+
+    /** Ultima velocità misurata di un modello: minuti di audio trascritti per minuto di lavoro. */
+    fun modelSpeed(fileName: String): Float? = sp.getFloat("speed_$fileName", -1f).takeIf { it > 0f }
+    fun setModelSpeed(fileName: String, speed: Float) = sp.edit().putFloat("speed_$fileName", speed).apply()
+
+    /** Core usati nell'ultima trascrizione, per confrontare le velocità. */
+    fun modelThreads(fileName: String): Int = sp.getInt("speedthreads_$fileName", 0)
+    fun setModelThreads(fileName: String, n: Int) = sp.edit().putInt("speedthreads_$fileName", n).apply()
+
+    companion object {
+        /**
+         * Core consigliati: quelli "veloci" del processore (frequenza massima almeno il 75% del core più
+         * veloce). Nei telefoni recenti i core lenti rallentano gli altri, perché Whisper divide il lavoro
+         * in parti uguali e aspetta l'ultima. Se le frequenze non sono leggibili: 4.
+         */
+        fun recommendedThreads(): Int {
+            val cores = Runtime.getRuntime().availableProcessors()
+            val freqs = (0 until cores).mapNotNull { i ->
+                runCatching {
+                    File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong()
+                }.getOrNull()
+            }
+            if (freqs.size < cores || freqs.isEmpty()) return cores.coerceIn(1, 4)
+            val top = freqs.max()
+            return freqs.count { it >= top * 0.75 }.coerceIn(2, 8)
+        }
     }
 }

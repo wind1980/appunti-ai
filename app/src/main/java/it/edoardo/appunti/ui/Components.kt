@@ -287,3 +287,10 @@ private fun inline(text: String): AnnotatedString = buildAnnotatedString {
         }
     }
 }
+
+/** Velocità di trascrizione in parole: 3.2 → "3,2× più veloce del parlato", 0.8 → "più lenta del parlato". */
+fun speedText(speed: Float): String = when {
+    speed >= 1.05f -> String.format(java.util.Locale.ITALY, "%.1f× più veloce del parlato", speed)
+    speed >= 0.95f -> "veloce quanto il parlato"
+    else -> String.format(java.util.Locale.ITALY, "%.1f× più lenta del parlato", 1f / speed)
+}

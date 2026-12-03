@@ -3,6 +3,7 @@ package it.edoardo.appunti.work
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -93,6 +94,14 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
         val progress = AtomicInteger(startProgress)
         val pcmFile = File(ctx.cacheDir, "pcm/$noteId.pcm").apply { parentFile?.mkdirs() }
         val modelName = File(modelPath).name
+        // Misura del tempo impiegato: si azzera a ogni trascrizione da capo, si somma nelle riprese.
+        if (improve || note.processedSamples == 0L) prefs.clearTranscribeTime(noteId)
+        var mark = SystemClock.elapsedRealtime()
+        fun saveTime() {
+            val now = SystemClock.elapsedRealtime()
+            prefs.addTranscribeTime(noteId, now - mark)
+            mark = now
+        }
 
         try {
             coroutineScope {
@@ -162,10 +171,17 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
                         }
                         segments += WhisperEngine.parse(bytes, base * 1000 / SAMPLE_RATE)
                         pos = end
+                        saveTime()
                         if (!improve) dao.setSegments(noteId, Transcript.serialize(segments), pos)
                         progress.set((5 + 95.0 * pos / total).toInt().coerceIn(0, 99))
                     }
 
+                    saveTime()
+                    val spent = prefs.transcribeTime(noteId)
+                    if (spent > 0) {
+                        prefs.setModelSpeed(modelName, (total * 1000f / SAMPLE_RATE) / spent)
+                        prefs.setModelThreads(modelName, threads)
+                    }
                     if (improve) {
                         dao.replaceTranscript(noteId, Transcript.serialize(segments), total, modelName)
                     } else {
@@ -178,6 +194,7 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
             pcmFile.delete()
             return Result.success()
         } catch (e: CancellationException) {
+            runCatching { saveTime() }
             withContext(NonCancellable) {
                 val cur = dao.get(noteId)
                 // Se lo stato è ancora "in corso", non è stato l'utente ad annullare ma il sistema
