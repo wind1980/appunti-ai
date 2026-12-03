@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         AutoBox.IsChecked = settings.AutoTranscribe;
         SkipBox.IsChecked = settings.SkipSilence;
         FollowMuteBox.IsChecked = settings.FollowCallMute;
+        AskCommentBox.IsChecked = settings.AskScreenshotComment;
         DesktopBox.IsChecked = settings.OpenClaudeDesktop;
         PasteBox.IsChecked = settings.AutoPaste;
 
@@ -119,6 +120,7 @@ public partial class SettingsWindow : Window
         _settings.AutoTranscribe = AutoBox.IsChecked == true;
         _settings.SkipSilence = SkipBox.IsChecked == true;
         _settings.FollowCallMute = FollowMuteBox.IsChecked == true;
+        _settings.AskScreenshotComment = AskCommentBox.IsChecked == true;
         _settings.OpenClaudeDesktop = DesktopBox.IsChecked == true;
         _settings.AutoPaste = PasteBox.IsChecked == true;
         _settings.SyncEnabled = enabled;
@@ -128,4 +130,32 @@ public partial class SettingsWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private async void DiagnoseButton_Click(object sender, RoutedEventArgs e)
+    {
+        DiagnoseButton.IsEnabled = false;
+        DiagnoseButton.Content = "🔍  Sto guardando le finestre aperte…";
+        string report;
+        try
+        {
+            // L'automazione dell'interfaccia vuole un thread STA separato da quello della finestra.
+            var done = new TaskCompletionSource<string>();
+            var t = new Thread(() =>
+            {
+                try { done.SetResult(Core.CallMuteWatcher.Diagnose()); }
+                catch (Exception ex) { done.SetResult("Errore: " + ex.Message); }
+            });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+            report = await done.Task;
+        }
+        finally
+        {
+            DiagnoseButton.IsEnabled = true;
+            DiagnoseButton.Content = "🔍  Verifica adesso (con una call aperta)";
+        }
+        try { Clipboard.SetText(report); } catch { }
+        MessageBox.Show(this, report + "\n\n(Il resoconto è anche negli Appunti: puoi incollarlo a Claude.)", "Microfono della call – MeNoter");
+    }
 }

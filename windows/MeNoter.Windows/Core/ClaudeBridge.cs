@@ -119,7 +119,8 @@ public static class ClaudeBridge
         if (notes.Count == 0) return transcript;
         int shot = 0;
         string Line(Annotation a) => a.IsImage
-            ? $"[{a.TimeLabel}] 🖼 SCREENSHOT {++shot} (preso da me in questo momento, allegato come immagine)"
+            ? $"[{a.TimeLabel}] 🖼 SCREENSHOT {++shot} (preso da me in questo momento, allegato come immagine)" +
+              (string.IsNullOrWhiteSpace(a.Text) ? "" : $" – MIO COMMENTO: «{a.Text!.Trim()}»")
             : $"[{a.TimeLabel}] 📝 APPUNTO MIO: {a.Text}";
 
         var sb = new System.Text.StringBuilder();
@@ -162,8 +163,14 @@ public static class ClaudeBridge
         var parts = new List<string>();
         if (texts > 0) parts.Add($"{texts} appunti scritti da me durante la riunione (righe con 📝)");
         if (images > 0) parts.Add($"{images} screenshot presi durante la riunione (righe con 🖼, le immagini sono allegate nello stesso ordine)");
-        return $"\nNella trascrizione ci sono anche {string.Join(" e ", parts)}, al minuto in cui li ho presi: " +
-               "considerali parte del contenuto della riunione, con la stessa importanza di quanto detto.";
+        var text = $"\nNella trascrizione ci sono anche {string.Join(" e ", parts)}, al minuto in cui li ho presi: " +
+                   "considerali parte del contenuto della riunione, con la stessa importanza di quanto detto.";
+        if (list.Any(a => a.IsImage && !string.IsNullOrWhiteSpace(a.Text)))
+            text += " Alcuni screenshot hanno un mio commento: dice cosa contiene l'immagine e cosa ne devi ricavare. " +
+                    "Leggi l'immagine e usane il contenuto nel punto giusto del risultato " +
+                    "(es. «partecipanti» → elenco completo dei partecipanti preso dall'immagine; «slide», «dati», «agenda», «decisioni» → " +
+                    "riporta quei contenuti nella sezione corrispondente).";
+        return text;
     }
 
     public static string BuildText(Note note, ClaudeRequest request)

@@ -120,3 +120,91 @@ public class Toast : Window
         timer.Start();
     }
 }
+
+/// <summary>
+/// Dopo uno screenshot: anteprima e commento facoltativo (es. «partecipanti»), che dice a Claude cosa ricavarne.
+/// Lo screenshot è già salvato: Invio salva il commento, Esc lo lascia senza.
+/// </summary>
+public class ScreenshotCommentWindow : Window
+{
+    public string Comment => _box.Text.Trim();
+
+    private readonly TextBox _box;
+
+    private static readonly string[] Suggestions = { "Partecipanti", "Slide", "Agenda", "Dati e numeri", "Decisioni", "Da fare" };
+
+    public ScreenshotCommentWindow(string imagePath, string minute, string? initial)
+    {
+        Title = "Screenshot – MeNoter";
+        Width = 560;
+        SizeToContent = SizeToContent.Height;
+        WindowStyle = WindowStyle.ToolWindow;
+        ResizeMode = ResizeMode.NoResize;
+        Topmost = true;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = (Brush)Application.Current.FindResource("Background");
+        FontFamily = new FontFamily("Segoe UI");
+        FontSize = 14;
+
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = $"🖼  Screenshot salvato al minuto {minute}", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        try
+        {
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(imagePath);
+            bmp.DecodePixelWidth = 1000;
+            bmp.EndInit();
+            panel.Children.Add(new Image { Source = bmp, MaxHeight = 220, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) });
+        }
+        catch
+        {
+        }
+        panel.Children.Add(new TextBlock { Text = "Commento (facoltativo): cosa contiene e cosa deve ricavarne Claude", Style = (Style)Application.Current.FindResource("Hint"), Margin = new Thickness(2, 0, 0, 6) });
+        _box = new TextBox
+        {
+            Style = (Style)Application.Current.FindResource("Field"),
+            Tag = "es. partecipanti · slide con i costi · decisioni prese",
+            Text = initial ?? "",
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 40,
+        };
+        panel.Children.Add(_box);
+        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var s in Suggestions)
+        {
+            var b = new Button { Content = s, Style = (Style)Application.Current.FindResource("Ghost"), Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 10, 4) };
+            b.Click += (_, _) =>
+            {
+                _box.Text = _box.Text.Trim().Length == 0 ? s.ToLowerInvariant() : _box.Text.TrimEnd() + ", " + s.ToLowerInvariant();
+                _box.CaretIndex = _box.Text.Length;
+                _box.Focus();
+            };
+            chips.Children.Add(b);
+        }
+        panel.Children.Add(chips);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
+        var skip = new Button { Content = "Senza commento", Style = (Style)Application.Current.FindResource("Ghost"), Margin = new Thickness(0, 0, 8, 0) };
+        skip.Click += (_, _) => DialogResult = false;
+        var ok = new Button { Content = "Salva", Style = (Style)Application.Current.FindResource("Primary"), IsDefault = true };
+        ok.Click += (_, _) => DialogResult = true;
+        buttons.Children.Add(skip);
+        buttons.Children.Add(ok);
+        panel.Children.Add(buttons);
+        panel.Children.Add(new TextBlock { Text = "Invio salva · Esc senza commento", Style = (Style)Application.Current.FindResource("Hint"), Margin = new Thickness(2, 6, 0, 0) });
+        Content = panel;
+
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) DialogResult = false;
+        };
+        Loaded += (_, _) =>
+        {
+            Activate();
+            _box.Focus();
+            _box.CaretIndex = _box.Text.Length;
+        };
+    }
+}
