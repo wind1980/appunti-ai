@@ -24,7 +24,10 @@
                 <TextBlock x:Name="SyncText" Text="☁"/>
             </Button>
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="MeNoter" FontSize="22" FontWeight="Bold"/>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="MeNoter" FontSize="22" FontWeight="Bold"/>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" VerticalAlignment="Bottom" Margin="8,0,0,4"/>
+                </StackPanel>
                 <TextBlock Text="Registra le chiamate, trascrivi sul PC, chiedi a Claude" Style="{StaticResource Hint}"/>
             </StackPanel>
         </DockPanel>
@@ -199,6 +202,9 @@
                                 <TextBlock x:Name="SubtitleText" Style="{StaticResource Hint}" Margin="0,6,0,10"/>
                                 <WrapPanel>
                                     <Button x:Name="TranscribeButton" Content="✎  Trascrivi" Click="Transcribe_Click"/>
+                                    <Button x:Name="ResumeButton" Content="⟳  Riprendi trascrizione" Click="Resume_Click"
+                                            Visibility="Collapsed"
+                                            ToolTip="Continua la trascrizione interrotta da dove si era fermata, tenendo il testo già fatto"/>
                                     <Button Content="▶  Ascolta" Click="Play_Click"/>
                                     <Button Content="📂  Cartella" Click="OpenFolder_Click"/>
                                 </WrapPanel>

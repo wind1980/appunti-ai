@@ -50,6 +50,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Versione in evidenza nella home, per sapere subito se l'aggiornamento è installato.
+        var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        VersionText.Text = v != null ? $"versione {v.Major}.{v.Minor}.{v.Build}" : "";
         foreach (var r in ClaudeRequest.All)
         {
             var content = new StackPanel();
@@ -366,6 +369,7 @@ public partial class MainWindow : Window
 
     // ---------------- Trascrizione ----------------
 
+    /// <summary>"Trascrivi" / "Nuova trascrizione": sempre da zero. Se c'è già un testo chiede conferma.</summary>
     private async void Transcribe_Click(object sender, RoutedEventArgs e)
     {
         if (_current == null) return;
@@ -374,13 +378,22 @@ public partial class MainWindow : Window
             _work?.Cancel();
             return;
         }
-        if (_current.HasTranscript &&
-            MessageBox.Show(this, "Rifare la trascrizione? Quella attuale verrà sostituita (le risposte di Claude restano).",
+        if ((_current.HasTranscript || _current.HasPartial) &&
+            MessageBox.Show(this,
+                "Nuova trascrizione da zero? Quella attuale verrà sostituita (resta una copia in trascrizione-precedente.txt; " +
+                "le risposte di Claude restano)." + (_current.HasPartial ? "\n\nPer continuare quella interrotta usa invece «Riprendi trascrizione»." : ""),
                 "MeNoter", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         await TranscribeAsync(_current);
     }
 
-    private async Task TranscribeAsync(Note note)
+    /// <summary>"Riprendi trascrizione": continua da dove si era fermata, tenendo il testo già fatto.</summary>
+    private async void Resume_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current == null || _busyNote != null) return;
+        await TranscribeAsync(_current, resume: true);
+    }
+
+    private async Task TranscribeAsync(Note note, bool resume = false)
     {
         if (_busyNote != null)
         {
@@ -411,6 +424,17 @@ public partial class MainWindow : Window
                 await model.DownloadAsync(new Progress<double>(p => ShowProgress(note, "Scarico il modello di trascrizione…", p)), ct);
             }
 
+            var checkpoint = resume ? Checkpoint.Load(note.PartialPath) : null;
+            if (resume && checkpoint == null)
+            {
+                MessageBox.Show(this, "Non trovo la parte già trascritta: riparto da zero.", "MeNoter");
+            }
+            if (checkpoint == null)
+            {
+                // Da zero: il testo precedente non si perde, resta in trascrizione-precedente.txt.
+                if (note.HasTranscript) File.Copy(note.TranscriptPath, note.PreviousTranscriptPath, true);
+                try { File.Delete(note.PartialPath); } catch { }
+            }
             note.Meta.Status = "trascrizione";
             note.Save();
             RefreshListItem(note);
@@ -428,29 +452,39 @@ public partial class MainWindow : Window
             List<Segment> segments;
             try
             {
-                segments = await Task.Run(() => Transcriber.RunAsync(model, lang, tracks, skip, report, progress, ct), ct);
+                // Dopo ogni blocco di 2 minuti: salva lo stato per la ripresa e il testo fatto fin lì,
+                // così anche se il PC si spegne di colpo la parte trascritta resta leggibile.
+                async Task SaveBlock(Checkpoint cp)
+                {
+                    cp.Save(note.PartialPath);
+                    await File.WriteAllTextAsync(note.TranscriptPath, PartialText(cp));
+                }
+                segments = await Task.Run(() => Transcriber.RunAsync(model, lang, tracks, skip, report, progress, checkpoint, SaveBlock, ct), ct);
             }
             finally
             {
                 // Diagnostica: quanta voce ha trovato e quante frasi ha scartato, per capire eventuali buchi.
                 try { await File.AppendAllTextAsync(note.LogPath, report + Environment.NewLine + Environment.NewLine); } catch { }
             }
-            // La trascrizione precedente non si perde: resta in trascrizione-precedente.txt.
-            if (note.HasTranscript) File.Copy(note.TranscriptPath, note.PreviousTranscriptPath, true);
-            await File.WriteAllTextAsync(note.TranscriptPath, Transcriber.Format(segments), ct);
+            await File.WriteAllTextAsync(note.TranscriptPath, Transcriber.Format(segments));
+            try { File.Delete(note.PartialPath); } catch { }
             note.Meta.Status = segments.Count == 0 ? "nessun parlato trovato" : "pronta";
             note.Save();
         }
         catch (OperationCanceledException)
         {
-            note.Meta.Status = note.HasTranscript ? "pronta" : "da trascrivere";
-            note.Save();
+            MarkInterrupted(note);
         }
         catch (Exception ex)
         {
-            note.Meta.Status = "errore";
-            note.Save();
-            MessageBox.Show(this, "La trascrizione non è riuscita:\n" + ex.Message, "MeNoter");
+            MarkInterrupted(note);
+            if (!note.HasPartial)
+            {
+                note.Meta.Status = "errore";
+                note.Save();
+            }
+            MessageBox.Show(this, "La trascrizione non è riuscita:\n" + ex.Message +
+                (note.HasPartial ? "\n\nLa parte già fatta è salvata: puoi usare «Riprendi trascrizione»." : ""), "MeNoter");
         }
         finally
         {
@@ -480,14 +514,65 @@ public partial class MainWindow : Window
         ProgressPanel.Visibility = Visibility.Visible;
         ProgressText.Text = $"{text}  {value * 100:0}%";
         TaskProgress.Value = value;
-        TranscribeButton.Content = "✕  Annulla trascrizione";
+        UpdateTranscribeButtons(note);
     }
 
     private void HideProgress()
     {
         ProgressPanel.Visibility = Visibility.Collapsed;
-        TranscribeButton.Content = "✎  Trascrivi";
+        UpdateTranscribeButtons(_current);
     }
+
+    /// <summary>
+    /// Pulsanti della trascrizione: "Trascrivi" la prima volta, "Nuova trascrizione" (da zero) se c'è già un
+    /// testo, e "Riprendi trascrizione" se una trascrizione si è interrotta a metà.
+    /// </summary>
+    private void UpdateTranscribeButtons(Note? note)
+    {
+        bool busyHere = note != null && _busyNote == note;
+        if (busyHere)
+        {
+            TranscribeButton.Content = "✕  Annulla trascrizione";
+            ResumeButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        bool partial = note?.HasPartial == true;
+        TranscribeButton.Content = note != null && (note.HasTranscript || partial) ? "✎  Nuova trascrizione" : "✎  Trascrivi";
+        ResumeButton.Visibility = partial ? Visibility.Visible : Visibility.Collapsed;
+        ResumeButton.IsEnabled = _busyNote == null;
+        if (partial)
+        {
+            var cp = Checkpoint.Load(note!.PartialPath);
+            ResumeButton.Content = cp != null
+                ? $"⟳  Riprendi trascrizione (da {NoteStore.FormatTime(cp.DoneTime)})"
+                : "⟳  Riprendi trascrizione";
+        }
+    }
+
+    /// <summary>Trascrizione interrotta: se c'è una parte salvata la nota resta riprendibile.</summary>
+    private void MarkInterrupted(Note note)
+    {
+        var cp = Checkpoint.Load(note.PartialPath);
+        if (cp != null)
+        {
+            if (cp.DoneSamples > 0)
+            {
+                try { File.WriteAllText(note.TranscriptPath, PartialText(cp)); } catch { }
+            }
+            note.Meta.Status = $"trascrizione parziale ({NoteStore.FormatTime(cp.DoneTime)} di {NoteStore.FormatTime(cp.TotalTime)})";
+        }
+        else
+        {
+            note.Meta.Status = note.HasTranscript ? "pronta" : "da trascrivere";
+        }
+        note.Save();
+    }
+
+    /// <summary>Testo della parte già trascritta, con un avviso in cima.</summary>
+    private static string PartialText(Checkpoint cp) =>
+        $"⚠ Trascrizione parziale: fino a {NoteStore.FormatTime(cp.DoneTime)} di {NoteStore.FormatTime(cp.TotalTime)}. " +
+        "In MeNoter usa «Riprendi trascrizione» per completarla." + Environment.NewLine + Environment.NewLine +
+        Transcriber.Format(Transcriber.Clean(cp.ToSegments()));
 
     private void BusyPanel_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
@@ -780,6 +865,12 @@ public partial class MainWindow : Window
     /// </summary>
     private void RecoverInterrupted(Note n)
     {
+        // Trascrizione rimasta a metà (app chiusa, PC spento): la parte fatta è salva e si può riprendere.
+        if (n.Meta.Status == "trascrizione" && _busyNote?.Folder != n.Folder)
+        {
+            MarkInterrupted(n);
+            return;
+        }
         if (n.Meta.Status != "registrazione" || n.Folder == _recordingNote?.Folder) return;
         try
         {

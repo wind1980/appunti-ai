@@ -54,6 +54,9 @@ public class Note
     public string TranscriptPath => Path.Combine(Folder, "trascrizione.txt");
     public string PreviousTranscriptPath => Path.Combine(Folder, "trascrizione-precedente.txt");
     public string LogPath => Path.Combine(Folder, "trascrizione-log.txt");
+    /// <summary>Trascrizione a metà da cui si può riprendere (vedi Checkpoint).</summary>
+    public string PartialPath => Path.Combine(Folder, "trascrizione-parziale.json");
+    public bool HasPartial => File.Exists(PartialPath);
     public string ResponsesDir => Path.Combine(Folder, "risposte");
     public string RequestsDir => Path.Combine(Folder, "per-claude");
     public string AnnotationsPath => Path.Combine(Folder, "appunti.json");
