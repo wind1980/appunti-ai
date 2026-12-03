@@ -73,13 +73,17 @@ public static class Annotations
         return a;
     }
 
-    public static Annotation AddImage(Note note, byte[] bytes, string extension, double? atSec, bool useInAi = true)
+    public static Annotation AddImage(Note note, byte[] bytes, string extension, double? atSec, bool useInAi = true, string? comment = null)
     {
         Directory.CreateDirectory(note.AttachmentsDir);
         var stamp = atSec is double s ? NoteStore.FormatTime(TimeSpan.FromSeconds(s)).Replace(':', '.') : "dopo";
         var name = $"screenshot {stamp} {DateTime.Now:HHmmss}{extension}";
         File.WriteAllBytes(Path.Combine(note.AttachmentsDir, name), bytes);
-        var a = new Annotation { Kind = "immagine", ImageFile = name, AtSec = atSec, UseInAi = useInAi };
+        var a = new Annotation
+        {
+            Kind = "immagine", ImageFile = name, AtSec = atSec, UseInAi = useInAi,
+            Text = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim(),
+        };
         Update(note, list => list.Add(a));
         return a;
     }

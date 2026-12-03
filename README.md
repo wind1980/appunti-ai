@@ -4,6 +4,19 @@ App Android personale: registra o importa un audio, lo trascrive **sul telefono*
 
 ## MeNoter per Windows – registrare le chiamate
 
+**Novità della 0.8 (Windows)**
+- **Commento sugli screenshot.** Dopo ogni cattura o incolla si apre una finestrella con l'anteprima. Lì scrivi
+  cosa contiene l'immagine e cosa deve ricavarne Claude (es. «partecipanti»), anche con scelte rapide: Partecipanti,
+  Slide, Agenda, Dati e numeri, Decisioni, Da fare. Il commento va a Claude insieme all'immagine: con «partecipanti»
+  il riassunto riporta l'elenco dei partecipanti letto dallo screenshot. Il commento si modifica nella scheda
+  Appunti. Se scrivi il testo nella casella degli appunti prima di «Cattura schermo», diventa il commento. La
+  finestrella si può disattivare nelle Impostazioni.
+- **Call nel browser (Meet, Teams web…).** Chrome ed Edge mostrano i pulsanti della pagina solo quando un programma
+  di accessibilità glieli chiede: MeNoter ora lo fa. Se passi a un'altra scheda, la pagina della call non si può
+  leggere: vale l'ultimo stato visto finché la scheda della call resta aperta.
+- **Impostazioni › «Verifica adesso»:** con una call aperta dice se MeNoter vede il pulsante del microfono e cosa
+  legge (il resoconto va anche negli Appunti, per segnalare un'app che non funziona).
+
 **Novità della 0.7 (Windows)**
 - **La tua voce solo quando hai il microfono acceso nella call.** MeNoter registra il microfono del PC direttamente:
   prima, anche da silenziato in Teams, quello che dicevi finiva nella trascrizione. Ora legge il pulsante del

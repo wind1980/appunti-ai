@@ -1271,13 +1271,39 @@ public partial class MainWindow : Window
             var img = Annotations.ClipboardImage();
             if (img == null) return;
             _snipTimer.Stop();
-            Annotations.AddImage(note, img.Value.Bytes, img.Value.Ext, at, useAi);
+            var shot = AddScreenshot(note, img.Value.Bytes, img.Value.Ext, at, useAi);
             if (!fromHotKey && WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            AfterAnnotation(note, $"🖼 Screenshot salvato al minuto {Fmt(at)}");
-            Toast.Show($"🖼  Screenshot salvato al minuto {Fmt(at)}");
+            AfterAnnotation(note, $"🖼 Screenshot salvato al minuto {Fmt(at)}" + CommentLabel(shot));
+            if (!_settings.AskScreenshotComment) Toast.Show($"🖼  Screenshot salvato al minuto {Fmt(at)}");
         };
         _snipTimer.Start();
     }
+
+    /// <summary>
+    /// Salva lo screenshot e (se attivo nelle Impostazioni) chiede un commento. Se nella casella degli appunti
+    /// c'è già del testo non salvato, diventa il commento dello screenshot.
+    /// </summary>
+    private Annotation AddScreenshot(Note note, byte[] bytes, string ext, double? at, bool useAi)
+    {
+        string? pending = null;
+        if (note == _recordingNote && !string.IsNullOrWhiteSpace(AnnotBox.Text))
+        {
+            pending = AnnotBox.Text.Trim();
+            AnnotBox.Text = "";
+        }
+        var shot = Annotations.AddImage(note, bytes, ext, at, useAi, pending);
+        if (!_settings.AskScreenshotComment) return shot;
+        var w = new ScreenshotCommentWindow(Annotations.ImagePath(note, shot), Fmt(at), pending);
+        if (w.ShowDialog() == true && w.Comment != (shot.Text ?? ""))
+        {
+            var comment = w.Comment.Length == 0 ? null : w.Comment;
+            Annotations.Update(note, l => l.Where(x => x.Id == shot.Id).ToList().ForEach(x => x.Text = comment));
+            shot.Text = comment;
+        }
+        return shot;
+    }
+
+    private static string CommentLabel(Annotation a) => string.IsNullOrWhiteSpace(a.Text) ? "" : $" – «{a.Text}»";
 
     /// <summary>Immagine o testo copiato → appunto della nota (al minuto attuale se si sta registrando).</summary>
     private void PasteAnnotation(Note note, bool useAi, bool fromHotKey)
@@ -1287,8 +1313,8 @@ public partial class MainWindow : Window
         string message;
         if (img != null)
         {
-            Annotations.AddImage(note, img.Value.Bytes, img.Value.Ext, at, useAi);
-            message = $"🖼 Screenshot salvato al minuto {Fmt(at)}";
+            var shot = AddScreenshot(note, img.Value.Bytes, img.Value.Ext, at, useAi);
+            message = $"🖼 Screenshot salvato al minuto {Fmt(at)}" + CommentLabel(shot);
         }
         else if (Clipboard.ContainsText() && Clipboard.GetText().Trim().Length > 0)
         {
@@ -1420,12 +1446,35 @@ public partial class MainWindow : Window
                     ToolTip = "Clic per aprire l'immagine",
                 };
                 img.MouseLeftButtonUp += (_, _) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                DockPanel.SetDock(img, Dock.Top);
                 panel.Children.Add(img);
             }
             else
             {
-                panel.Children.Add(new TextBlock { Text = "(immagine non trovata)", Style = (Style)FindResource("Hint") });
+                var missing = new TextBlock { Text = "(immagine non trovata)", Style = (Style)FindResource("Hint") };
+                DockPanel.SetDock(missing, Dock.Top);
+                panel.Children.Add(missing);
             }
+            // Commento dello screenshot: dice a Claude cosa ricavarne (es. «partecipanti»).
+            var comment = new TextBox
+            {
+                Style = (Style)FindResource("Field"),
+                Tag = "Commento per Claude (es. partecipanti, slide con i costi…)",
+                Text = a.Text ?? "",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 8, 0, 0),
+                FontSize = BaseFontSize * _settings.TextZoom,
+            };
+            var savedComment = comment.Text;
+            comment.LostFocus += (_, _) =>
+            {
+                if (comment.Text == savedComment) return;
+                var value = comment.Text.Trim();
+                Annotations.Update(note, l => l.Where(x => x.Id == a.Id).ToList().ForEach(x => x.Text = value.Length == 0 ? null : value));
+                savedComment = comment.Text;
+                RequestSync();
+            };
+            panel.Children.Add(comment);
         }
         else
         {

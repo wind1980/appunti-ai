@@ -114,35 +114,144 @@ public sealed class CallMuteWatcher : IDisposable
             }
             _button = null;
         }
-        // Ricerca completa al massimo ogni 3 secondi (nei browser può essere lenta).
-        if ((DateTime.Now - _lastScan).TotalSeconds < 3) return (CallMicState.Unknown, null);
+        // Ricerca completa al massimo ogni 3 secondi (nei browser può essere lenta): nel frattempo vale l'ultimo stato.
+        if ((DateTime.Now - _lastScan).TotalSeconds < 3) return (State, App);
         _lastScan = DateTime.Now;
-        foreach (var (hwnd, appName) in CallWindows())
+        var windows = CallWindows();
+        foreach (var w in windows)
         {
-            var root = AutomationElement.FromHandle(hwnd);
-            var buttons = root.FindAll(TreeScope.Descendants,
-                new OrCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox)));
-            foreach (AutomationElement b in buttons)
-            {
-                string name;
-                try
-                {
-                    name = b.Current.Name;
-                }
-                catch
-                {
-                    continue;
-                }
-                var s = Classify(name);
-                if (s == CallMicState.Unknown) continue;
-                _button = b;
-                _buttonApp = appName;
-                return (s, appName);
-            }
+            if (w.Browser) WakeBrowserAccessibility(w.Hwnd);
+            var found = FindMicButton(w.Hwnd, null);
+            if (found == null) continue;
+            _button = found.Value.Button;
+            _buttonApp = w.App;
+            _browserHwnd = w.Browser ? w.Hwnd : IntPtr.Zero;
+            _browserCall = w.CallWord;
+            return (found.Value.State, w.App);
         }
+        // Call nel browser con la scheda non in primo piano: la pagina non è leggibile, ma finché la scheda
+        // della call è ancora aperta (il titolo della finestra è di un'altra scheda) vale l'ultimo stato visto.
+        if (_browserHwnd != IntPtr.Zero && IsWindow(_browserHwnd) && State != CallMicState.Unknown && _browserCall != null)
+        {
+            var title = WindowTitle(_browserHwnd);
+            if (!title.Contains(_browserCall, StringComparison.OrdinalIgnoreCase) && HasTab(_browserHwnd, _browserCall))
+                return (State, App?.EndsWith(BackgroundTab) == true ? App : App + BackgroundTab);
+        }
+        _browserHwnd = IntPtr.Zero;
         return (CallMicState.Unknown, null);
+    }
+
+    private const string BackgroundTab = ", scheda non in primo piano";
+    private IntPtr _browserHwnd;
+    private string? _browserCall;
+
+    /// <summary>Cerca nella finestra il pulsante del proprio microfono; con <paramref name="seen"/> annota i nomi simili.</summary>
+    private static (AutomationElement Button, CallMicState State)? FindMicButton(IntPtr hwnd, List<string>? seen)
+    {
+        var root = AutomationElement.FromHandle(hwnd);
+        var buttons = root.FindAll(TreeScope.Descendants,
+            new OrCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox)));
+        seen?.Add($"   {buttons.Count} pulsanti leggibili");
+        foreach (AutomationElement b in buttons)
+        {
+            string name;
+            try
+            {
+                name = b.Current.Name;
+            }
+            catch
+            {
+                continue;
+            }
+            var s = Classify(name);
+            if (seen != null && Regex.IsMatch(name ?? "", "micro|mic\\b|mute|audio", RegexOptions.IgnoreCase))
+                seen.Add($"   • «{name}» → {(s == CallMicState.Muted ? "silenziato" : s == CallMicState.On ? "acceso" : "non usato")}");
+            if (s == CallMicState.Unknown) continue;
+            if (seen == null) return (b, s);
+        }
+        return null;
+    }
+
+    /// <summary>La scheda della call è ancora aperta nella finestra del browser?</summary>
+    private static bool HasTab(IntPtr hwnd, string word)
+    {
+        try
+        {
+            var tabs = AutomationElement.FromHandle(hwnd).FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem));
+            foreach (AutomationElement t in tabs)
+                if ((t.Current.Name ?? "").Contains(word, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        catch
+        {
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Chrome ed Edge preparano i pulsanti della pagina per l'accessibilità solo quando qualcuno li chiede
+    /// alla finestra della pagina: questo messaggio è lo stesso che manda un lettore di schermo.
+    /// </summary>
+    private static void WakeBrowserAccessibility(IntPtr hwnd)
+    {
+        EnumChildWindows(hwnd, (child, _) =>
+        {
+            if (WindowClass(child) == "Chrome_RenderWidgetHostHWND")
+            {
+                SendMessageTimeout(child, WM_GETOBJECT, IntPtr.Zero, new IntPtr(OBJID_CLIENT), SMTO_ABORTIFHUNG, 500, out _);
+                var iid = IID_IAccessible;
+                if (AccessibleObjectFromWindow(child, OBJID_CLIENT, ref iid, out var acc) == 0 && acc != null)
+                    Marshal.ReleaseComObject(acc);
+            }
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    /// <summary>Verifica a richiesta (Impostazioni): cosa vede MeNoter adesso, per capire perché un'app non viene letta.</summary>
+    public static string Diagnose()
+    {
+        var sb = new StringBuilder();
+        var windows = CallWindows();
+        if (windows.Count(w => !w.Taskbar) == 0)
+            sb.AppendLine("Non vedo finestre di call aperte (Teams, Zoom, Webex o una scheda del browser con Meet, Teams, Webex, Zoom nel titolo).\n" +
+                          "Per le call nel browser, la scheda della call deve essere quella in primo piano.\n");
+        CallMicState result = CallMicState.Unknown;
+        string? where = null;
+        foreach (var w in windows)
+        {
+            sb.AppendLine(w.Taskbar ? "Barra delle applicazioni:" : $"{w.App}: «{WindowTitle(w.Hwnd)}»");
+            try
+            {
+                if (w.Browser)
+                {
+                    WakeBrowserAccessibility(w.Hwnd);
+                    Thread.Sleep(1500); // il browser prepara la pagina per l'accessibilità
+                }
+                var seen = new List<string>();
+                FindMicButton(w.Hwnd, seen);
+                foreach (var line in seen) sb.AppendLine(line);
+                var found = FindMicButton(w.Hwnd, null);
+                if (found != null && result == CallMicState.Unknown)
+                {
+                    result = found.Value.State;
+                    where = w.App;
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("   errore: " + ex.Message);
+            }
+            sb.AppendLine();
+        }
+        sb.Insert(0, result switch
+        {
+            CallMicState.Muted => $"✅ Risultato: microfono SILENZIATO in {where}\n\n",
+            CallMicState.On => $"✅ Risultato: microfono ACCESO in {where}\n\n",
+            _ => "⚠ Risultato: non trovo il pulsante del microfono di una call\n\n",
+        });
+        return sb.ToString().TrimEnd();
     }
 
     public static CallMicState Classify(string? name)
@@ -153,15 +262,17 @@ public sealed class CallMuteWatcher : IDisposable
         return CallMicState.Unknown;
     }
 
+    private readonly record struct CallWindow(IntPtr Hwnd, string App, bool Browser, bool Taskbar, string? CallWord);
+
     /// <summary>
     /// Finestre visibili delle app di chiamata (e dei browser con una call aperta), poi la barra delle applicazioni:
     /// in Windows 11, durante una call, accanto all'orologio c'è il pulsante del microfono della call
     /// (vale per tutte le app che lo usano, anche con la finestra della call ridotta a icona).
     /// </summary>
-    private static List<(IntPtr Hwnd, string App)> CallWindows()
+    private static List<CallWindow> CallWindows()
     {
-        var list = new List<(IntPtr, string)>();
-        var taskbars = new List<(IntPtr, string)>();
+        var list = new List<CallWindow>();
+        var taskbars = new List<CallWindow>();
         var names = new Dictionary<uint, string>();
         EnumWindows((hwnd, _) =>
         {
@@ -183,18 +294,18 @@ public sealed class CallMuteWatcher : IDisposable
             var cls = WindowClass(hwnd);
             if (cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
             {
-                taskbars.Add((hwnd, "barra delle applicazioni"));
+                taskbars.Add(new CallWindow(hwnd, "barra delle applicazioni", false, true, null));
                 return true;
             }
             var title = WindowTitle(hwnd);
             if (title.Length == 0) return true;
-            if (Apps.TryGetValue(proc, out var app)) list.Add((hwnd, app));
+            if (Apps.TryGetValue(proc, out var app)) list.Add(new CallWindow(hwnd, app, false, false, null));
             else if (Browsers.ContainsKey(proc))
             {
                 foreach (var (word, n) in BrowserCalls)
                     if (title.Contains(word, StringComparison.OrdinalIgnoreCase))
                     {
-                        list.Add((hwnd, $"{n} ({Browsers[proc]})"));
+                        list.Add(new CallWindow(hwnd, $"{n} ({Browsers[proc]})", true, false, word));
                         break;
                     }
             }
@@ -227,6 +338,22 @@ public sealed class CallMuteWatcher : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("oleacc.dll")]
+    private static extern int AccessibleObjectFromWindow(IntPtr hwnd, int objectId, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? acc);
+
+    private const uint WM_GETOBJECT = 0x003D, SMTO_ABORTIFHUNG = 0x0002;
+    private const int OBJID_CLIENT = -4;
+    private static readonly Guid IID_IAccessible = new("618736E0-3C3D-11CF-810C-00AA00389B71");
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);

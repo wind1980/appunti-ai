@@ -103,7 +103,7 @@
                                       VerticalAlignment="Center" Margin="10,0,0,0" Content="Usa nell'AI"
                                       ToolTip="Gli appunti con la spunta vengono mandati a Claude con la trascrizione (si cambia anche dopo)"/>
                             <TextBox x:Name="AnnotBox" Style="{StaticResource Field}" KeyDown="AnnotBox_KeyDown"
-                                     Tag="📝  Scrivi un appunto e premi Invio (Ctrl+Alt+N da qualsiasi app)"
+                                     Tag="📝  Scrivi un appunto e premi Invio, oppure il commento e poi «Cattura schermo»"
                                      Background="#26FFFFFF" BorderBrush="#40FFFFFF" Foreground="White" CaretBrush="White"/>
                         </DockPanel>
                         <TextBlock x:Name="AnnotStatus" Foreground="#DDFFFFFF" FontSize="12.5" Margin="6,8,0,0"

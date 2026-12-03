@@ -38,6 +38,9 @@ public class Settings
     /// <summary>Registra la tua voce solo quando nella call (Teams, Meet, Zoom, Webex…) hai il microfono acceso.</summary>
     public bool FollowCallMute { get; set; } = true;
 
+    /// <summary>Dopo ogni screenshot si apre una finestrella per scriverci un commento (es. «partecipanti»).</summary>
+    public bool AskScreenshotComment { get; set; } = true;
+
     /// <summary>Comandi per Claude nascosti nella nota (più spazio per le risposte).</summary>
     public bool ClaudeCollapsed { get; set; }
 
