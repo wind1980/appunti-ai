@@ -1,8 +1,18 @@
-# MeNoter – versione 0.13 (Android) · 0.4 (Windows)
+# MeNoter – versione 0.13 (Android) · 0.9 (Windows)
 
 App Android personale: registra o importa un audio, lo trascrive **sul telefono** con whisper.cpp e manda la trascrizione all'app **Claude** (piano Pro) per riassunti, traduzioni, mappe e domande. Nessun server, nessuna API, l'audio non esce dal telefono.
 
 ## MeNoter per Windows – registrare le chiamate
+
+**Novità della 0.9 (Windows) – trascrizione più veloce**
+- Thread di whisper sui **core fisici** del processore e non sui processori logici: con l'hyper-threading
+  prima ne usava quasi il doppio, e i thread in più rallentavano invece di aiutare.
+- **Niente ritentativi** sui pezzi difficili (come su Android): sull'audio delle chiamate potevano
+  moltiplicare i tempi.
+- Nuovi modelli **compressi (q5)**: "Small veloce" (consigliato, 182 MB) e "Large v3 Turbo veloce"
+  (il più preciso, 547 MB). Stesso testo dei modelli pieni, ma molto più rapidi sul processore.
+- **Tempi nel registro** (`trascrizione-log.txt` nella cartella della nota): minuti di voce per traccia,
+  tempo impiegato da ciascuna e velocità complessiva rispetto alla durata della chiamata.
 
 **Novità della 0.8 (Windows)**
 - **Commento sugli screenshot.** Dopo ogni cattura o incolla si apre una finestrella con l'anteprima. Lì scrivi

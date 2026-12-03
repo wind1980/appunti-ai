@@ -8,18 +8,23 @@ namespace MeNoter.Core;
 /// <summary>Modelli whisper scaricabili (una volta sola, poi restano sul PC).</summary>
 public record WhisperModel(string Key, string Label, int SizeMb)
 {
+    // Le versioni "compresse" (q5) danno praticamente lo stesso testo ma sul processore sono molto più veloci:
+    // whisper passa la maggior parte del tempo a leggere i pesi dalla memoria, e i pesi q5 sono 2,5 volte più piccoli.
     public static readonly WhisperModel[] All =
     {
         new("base", "Base – veloce, meno preciso", 142),
-        new("small", "Small – consigliato", 466),
-        new("medium", "Medium – più preciso, lento", 1530),
+        new("small", "Small (versione piena)", 466),
+        new("small-q5_1", "Small veloce – consigliato", 182),
+        new("large-v3-turbo-q5_0", "Large v3 Turbo veloce – il più preciso, velocità simile a Small", 547),
+        new("medium", "Medium (versione piena) – lento", 1530),
     };
 
     public string FilePath => Path.Combine(Settings.ModelsDir, $"ggml-{Key}.bin");
     public bool Downloaded => File.Exists(FilePath);
     public override string ToString() => $"{Label} ({SizeMb} MB)";
 
-    public static WhisperModel ByKey(string key) => All.FirstOrDefault(m => m.Key == key) ?? All[1];
+    public static WhisperModel ByKey(string key) =>
+        All.FirstOrDefault(m => m.Key == key) ?? All.First(m => m.Key == "small");
 
     public async Task DownloadAsync(IProgress<double> progress, CancellationToken ct)
     {
@@ -78,11 +83,14 @@ public static class Transcriber
         CancellationToken ct)
     {
         var result = new List<Segment>();
-        // Tutti i core tranne uno, così il PC resta usabile.
-        int threads = Math.Clamp(Environment.ProcessorCount - 1, 2, 16);
-        report.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  modello {model.Key}, lingua {language}, {threads} core, " +
-                   (skipSilence ? "salto dei silenzi attivo" : "audio intero"));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // Core fisici, non i processori logici: con l'hyper-threading Windows ne conta il doppio, e dare a
+        // whisper due thread per core lo rallenta invece di velocizzarlo.
+        int threads = CpuInfo.WhisperThreads();
+        report.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  modello {model.Key}, lingua {language}, {threads} thread " +
+                   $"({CpuInfo.Describe()}), " + (skipSilence ? "salto dei silenzi attivo" : "audio intero"));
         using var factory = WhisperFactory.FromPath(model.FilePath);
+        report.Add($"  modello caricato in {clock.Elapsed.TotalSeconds:0.0} s");
 
         // Prima si cercano i tratti con voce in ogni traccia: il lavoro di whisper si misura su quelli.
         var prepared = tracks.Select(t =>
@@ -97,15 +105,22 @@ public static class Transcriber
         }).ToList();
         double totalWork = Math.Max(1, prepared.Sum(p => p.Compact.Length));
         double doneWork = 0;
+        double totalAudio = prepared.Max(p => p.Samples.Length) / 16000.0;
+        report.Add($"  audio da trascrivere in tutto: {totalWork / 16000 / 60:0.0} min " +
+                   $"(la chiamata dura {totalAudio / 60:0.0} min; ogni traccia si trascrive a parte)");
 
         foreach (var (speaker, samples, compact, map, threshold) in prepared)
         {
             int kept = 0, quiet = 0, invented = 0;
+            var trackClock = System.Diagnostics.Stopwatch.StartNew();
             if (compact.Length >= 8000) // almeno mezzo secondo di voce
             {
                 using var processor = factory.CreateBuilder()
                     .WithLanguage(language)
                     .WithThreads(threads)
+                    // Niente ritentativi a temperatura più alta sui pezzi difficili: sull'audio delle chiamate
+                    // (compresso, rumoroso) possono moltiplicare i tempi per poco guadagno.
+                    .WithTemperatureInc(0f)
                     .Build();
                 using var stream = WavStream(compact);
                 // Sotto questo livello una frase è quasi sempre inventata da whisper sul silenzio.
@@ -134,8 +149,12 @@ public static class Transcriber
             }
             doneWork += compact.Length;
             report.Add($"  {(speaker.Length > 0 ? speaker : "audio")}: {kept} frasi tenute, {quiet} scartate perché troppo basse, {invented} scartate perché vuote o inventate");
+            report.Add($"  {(speaker.Length > 0 ? speaker : "audio")}: {compact.Length / 16000.0 / 60:0.0} min di voce trascritti in {trackClock.Elapsed.TotalMinutes:0.0} min");
         }
         progress.Report(1);
+        var spent = clock.Elapsed;
+        report.Add($"Tempo totale: {spent.TotalMinutes:0.0} min per {totalAudio / 60:0.0} min di chiamata " +
+                   $"({(spent.TotalSeconds > 0 ? totalAudio / spent.TotalSeconds : 0):0.0}× più veloce del parlato)");
         int before = result.Count;
         var final = RemoveEcho(result).OrderBy(s => s.Start).ToList();
         report.Add($"Eco tolta: {before - final.Count} frasi. Totale: {final.Count} frasi.");
