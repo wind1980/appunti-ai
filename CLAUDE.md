@@ -16,6 +16,34 @@ Il progetto viene modificato da **più chat e da più PC**. L'unico punto comune
 - I comandi per Claude sono gli stessi nelle due app: se ne cambi uno (Android `data/Prefs.kt`,
   Windows `Core/ClaudeBridge.cs`) aggiorna anche l'altro.
 
+## Dispositivi e configurazioni
+
+Ogni configurazione fatta (o da fare) sui dispositivi va annotata qui, con le istruzioni per rifarla:
+serve se si cambia dispositivo, si reinstalla o ci lavora un'altra persona o AI. **Aggiornare questa
+sezione ogni volta che si fa o si scopre una configurazione nuova** (richiesta di Edoardo, 15/12/2026).
+"Da verificare" = non risulta se è già stato fatto: chiederlo a Edoardo e aggiornare lo stato.
+
+- **Telefono di Edoardo: POCO F8 Ultra** (Xiaomi, HyperOS, Android 15 o successivo), modello `25102PCBEG`
+  (product `myron_eea`), seriale ADB `c3ff0268`. ADB sul PC Windows di Edoardo in `C:\adb\adb.exe`
+  (Debug USB attivo, dati del 14/12/2026).
+- **PC Windows** per MeNoter Windows (registrazione delle call). Edoardo usa più PC (casa e lavoro): annotare qui su quali è installata.
+
+| Configurazione (Android) | Stato | Come si fa |
+|---|---|---|
+| App Claude installata e con accesso all'account Pro | Da verificare (necessaria) | Play Store → Claude → accesso con l'account Claude Pro di Edoardo. Tutta l'AI passa da lì. |
+| Microfono e notifiche | Da verificare | Chiesti al primo avvio; altrimenti Impostazioni → App → MeNoter → Autorizzazioni. |
+| Servizio di accessibilità "MeNoter – registrazione delle chiamate" | Da verificare (serve per registrare durante le chiamate) | Impostazioni → Accessibilità → MeNoter → attiva. Se l'interruttore è grigio: Impostazioni → App → MeNoter → ⋮ → *Consenti impostazioni con limitazioni*. Se su HyperOS la voce non c'è: `adb shell settings put secure enabled_accessibility_services <servizio>` va usato con cautela perché **sostituisce** l'elenco dei servizi attivi (prima leggerlo con `adb shell settings get secure enabled_accessibility_services` e aggiungere quello di MeNoter in coda, separato da `:`). |
+| Batteria senza restrizioni, Avvio automatico, lucchetto nelle app recenti | Da verificare (consigliato, HyperOS) | Impostazioni → App → MeNoter → Risparmio batteria → *Nessuna restrizione*; *Avvio automatico* attivo; nelle app recenti tenere premuto MeNoter → lucchetto. MeNoter lo segnala con «Togli le restrizioni». |
+| Modello di trascrizione (whisper) e core | Da verificare | MeNoter → Impostazioni → Trascrizione: scaricare il modello e usare il numero di core consigliato. |
+
+| Configurazione (Windows) | Stato | Come si fa |
+|---|---|---|
+| Avvio non firmato | Da fare a ogni PC | Primo avvio di `MeNoter.exe`: "PC protetto da Windows" → *Ulteriori informazioni* → *Esegui comunque*. |
+| Microfono e uscita audio | Da verificare | MeNoter → scegliere microfono e uscita da registrare; con auricolari BT scegliere "Auricolare/Hands-Free" in entrambi; *Prova audio*. |
+| Cartella delle note | Da verificare | Predefinita `OneDrive\MeNoter` (o Documenti\MeNoter), da Impostazioni. |
+| Modello whisper | Da verificare | Scaricato una volta (Base, Small o Medium) dalle Impostazioni. |
+| App Claude per desktop | Da verificare (consigliata) | Con l'app desktop MeNoter incolla da sola la richiesta ("Incolla da sola la richiesta" nelle Impostazioni). |
+
 ## Prima di iniziare
 1. Scarica sempre l'ultima versione di `main` (`git pull` o un clone nuovo) prima di toccare qualsiasi file.
 2. Leggi il README e l'ultimo commit di `main` per sapere a che versione è arrivata l'app.
@@ -40,6 +68,7 @@ Il progetto viene modificato da **più chat e da più PC**. L'unico punto comune
 ## Alla fine
 - Fai subito commit e push su GitHub: niente modifiche lasciate solo sul PC o in una chat.
 - Aggiorna il README con le novità della versione.
+- Se hai fatto o scoperto configurazioni sui dispositivi, aggiorna la sezione **Dispositivi e configurazioni**.
 - Ogni push su `main` pubblica una nuova release: è quella che Edoardo scarica dal link solito
   (`https://github.com/wind1980/appunti-ai/releases/latest`). Per modifiche che non cambiano
   l'app (README, questo file) aggiungi `[skip ci]` al messaggio di commit.
