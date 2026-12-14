@@ -23,14 +23,17 @@ serve se si cambia dispositivo, si reinstalla o ci lavora un'altra persona o AI.
 sezione ogni volta che si fa o si scopre una configurazione nuova** (richiesta di Edoardo, 15/12/2026).
 "Da verificare" = non risulta se è già stato fatto: chiederlo a Edoardo e aggiornare lo stato.
 
-- **Telefono di Edoardo: POCO F8 Ultra** (Xiaomi, HyperOS, Android 15 o successivo), modello `25102PCBEG`
-  (product `myron_eea`), seriale ADB `c3ff0268`. ADB sul PC Windows di Edoardo in `C:\adb\adb.exe`
-  (Debug USB attivo, dati del 14/12/2026).
-- **PC Windows** per MeNoter Windows (registrazione delle call). Edoardo usa più PC (casa e lavoro): annotare qui su quali è installata.
+- **Telefono Android con HyperOS/MIUI (Xiaomi, POCO, Redmi)**: i percorsi delle impostazioni qui sotto
+  sono quelli di HyperOS; su altri Android i nomi delle voci possono cambiare.
+- **Comandi ADB**: sul telefono Impostazioni → Info telefono → tocca 7 volte *Versione HyperOS/OS* per
+  attivare le Opzioni sviluppatore → Opzioni sviluppatore → *Debug USB* attivo; sul PC installare le
+  *Android SDK Platform Tools*, collegare il telefono via USB, accettare l'impronta del PC sul telefono e
+  controllare con `adb devices` che compaia.
+- **PC Windows 10/11** per MeNoter Windows (registrazione delle call): la configurazione va rifatta su ogni PC.
 
 | Configurazione (Android) | Stato | Come si fa |
 |---|---|---|
-| App Claude installata e con accesso all'account Pro | Da verificare (necessaria) | Play Store → Claude → accesso con l'account Claude Pro di Edoardo. Tutta l'AI passa da lì. |
+| App Claude installata e con accesso all'account Pro | Da verificare (necessaria) | Play Store → Claude → accesso con un account Claude Pro. Tutta l'AI passa da lì. |
 | Microfono e notifiche | Da verificare | Chiesti al primo avvio; altrimenti Impostazioni → App → MeNoter → Autorizzazioni. |
 | Servizio di accessibilità "MeNoter – registrazione delle chiamate" | Da verificare (serve per registrare durante le chiamate) | Impostazioni → Accessibilità → MeNoter → attiva. Se l'interruttore è grigio: Impostazioni → App → MeNoter → ⋮ → *Consenti impostazioni con limitazioni*. Se su HyperOS la voce non c'è: `adb shell settings put secure enabled_accessibility_services <servizio>` va usato con cautela perché **sostituisce** l'elenco dei servizi attivi (prima leggerlo con `adb shell settings get secure enabled_accessibility_services` e aggiungere quello di MeNoter in coda, separato da `:`). |
 | Batteria senza restrizioni, Avvio automatico, lucchetto nelle app recenti | Da verificare (consigliato, HyperOS) | Impostazioni → App → MeNoter → Risparmio batteria → *Nessuna restrizione*; *Avvio automatico* attivo; nelle app recenti tenere premuto MeNoter → lucchetto. MeNoter lo segnala con «Togli le restrizioni». |
